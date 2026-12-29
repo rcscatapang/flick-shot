@@ -1,6 +1,7 @@
 //! Flick lives in the menu bar. It starts with no window and no Dock icon, and
 //! closing its window only hides it. "Quit Flick" ends the process.
 
+mod backdrop;
 mod canvas;
 mod capture;
 mod clipboard;
@@ -11,6 +12,7 @@ mod output;
 mod panels;
 mod permission;
 mod picture;
+mod pins;
 mod screen;
 mod selection;
 mod settings;
@@ -35,6 +37,8 @@ pub fn run() {
         .manage(selection::Selection::default())
         .manage(countdown::Countdown::default())
         .manage(thumbnails::Thumbnails::default())
+        .manage(pins::Pins::default())
+        .on_menu_event(|app, event| pins::on_menu_event(app, event.id.as_ref()))
         .invoke_handler(tauri::generate_handler![
             permission::has_screen_permission,
             permission::request_screen_permission,
@@ -51,6 +55,12 @@ pub fn run() {
             settings::pause_shortcuts,
             settings::get_launch_at_login,
             settings::set_launch_at_login,
+            pins::pin_capture,
+            pins::move_pin,
+            pins::resize_pin,
+            pins::close_pin,
+            pins::copy_pin,
+            pins::open_pin_menu,
             thumbnails::thumbnails,
             thumbnails::close_thumbnail,
             thumbnails::fit_thumbnails,

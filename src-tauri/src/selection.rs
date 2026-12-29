@@ -5,18 +5,12 @@
 
 use std::{
     error::Error,
-    ffi::c_void,
     sync::{Mutex, PoisonError},
     time::Instant,
 };
 
-use objc2::{runtime::AnyObject, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSScreen, NSUserInterfaceItemIdentification, NSView,
-    NSWindowOrderingMode,
-};
-use objc2_core_graphics::CGImage;
-use objc2_foundation::ns_string;
+use objc2::MainThreadMarker;
+use objc2_app_kit::NSScreen;
 use serde::{Deserialize, Serialize};
 use tauri::{
     async_runtime::spawn_blocking, ipc::Response, AppHandle, Emitter, Manager, State, WebviewWindow,
@@ -24,11 +18,12 @@ use tauri::{
 use tauri_nspanel::{ManagerExt, PanelLevel};
 
 use crate::{
+    backdrop,
     capture::{self, CaptureError, LastArea, Target},
     countdown,
     geometry::{Point, Rect},
     panels,
-    picture::{Format, Picture},
+    picture::Format,
     screen::{self, Display, Frozen, Window},
     settings, thumbnails, windows,
 };
@@ -240,7 +235,7 @@ fn show(app: &AppHandle, open: &Open) -> tauri::Result<()> {
         let label = label(frozen.display.id);
         let panel = panels::get_or_create(app, &label, PanelLevel::ScreenSaver)?;
         panel.as_panel().setFrame_display(screen.frame(), false);
-        put_behind_page(&panel.content_view(), &frozen.picture, mtm);
+        backdrop::show(&panel.content_view(), &frozen.picture, mtm);
         let started = open.on(frozen.display);
         let has_pointer = started.pointer.is_some();
         app.emit_to(&label, STARTED_EVENT, started)?;
@@ -250,33 +245,6 @@ fn show(app: &AppHandle, open: &Open) -> tauri::Result<()> {
         }
     }
     Ok(())
-}
-
-fn put_behind_page(content: &NSView, picture: &Picture, mtm: MainThreadMarker) {
-    remove_picture(content);
-    let view = NSView::initWithFrame(NSView::alloc(mtm), content.bounds());
-    view.setIdentifier(Some(ns_string!("frozen")));
-    view.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
-    );
-    view.setWantsLayer(true);
-    if let Some(layer) = view.layer() {
-        let image: *const CGImage = picture.image();
-        // SAFETY: a layer's contents can be a CGImage, and every CGImage is an object.
-        unsafe { layer.setContents(Some(&*image.cast::<c_void>().cast::<AnyObject>())) };
-    }
-    content.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, None);
-}
-
-fn remove_picture(content: &NSView) {
-    for view in content.subviews() {
-        let is_picture = view
-            .identifier()
-            .is_some_and(|identifier| identifier.isEqualToString(ns_string!("frozen")));
-        if is_picture {
-            view.removeFromSuperview();
-        }
-    }
 }
 
 /// Hides every panel and lets go of the pictures.
@@ -291,7 +259,7 @@ fn close(app: &AppHandle) -> Option<Open> {
         for label in labels {
             if let Ok(panel) = handle.get_webview_panel(&label) {
                 panel.hide();
-                remove_picture(&panel.content_view());
+                backdrop::remove(&panel.content_view());
             }
         }
     });

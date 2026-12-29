@@ -23,6 +23,9 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn on_event(window: &Window, event: &WindowEvent) {
+    if window.label() != MAIN {
+        return;
+    }
     if let WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();
         if let Err(error) = window.hide() {

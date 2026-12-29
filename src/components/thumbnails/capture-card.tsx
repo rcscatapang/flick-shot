@@ -1,6 +1,6 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Copy, Download, X } from "lucide-react";
+import { Check, Copy, Download, Pin, X } from "lucide-react";
 
 import { useAutoClose } from "@/components/thumbnails/use-auto-close";
 import { usePreview } from "@/hooks/use-preview";
@@ -32,6 +32,15 @@ export function CaptureCard({ record, width, seconds, onClose }: Props) {
       setError(null);
       setDone(action);
       setTimeout(() => setDone(null), 1200);
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }
+
+  async function pin() {
+    try {
+      await invoke("pin_capture", { id: record.id });
+      onClose();
     } catch (reason) {
       setError(String(reason));
     }
@@ -100,6 +109,9 @@ export function CaptureCard({ record, width, seconds, onClose }: Props) {
         </Action>
         <Action label="Save" onClick={() => void run("save")}>
           {done === "save" ? <Check /> : <Download />}
+        </Action>
+        <Action label="Pin" onClick={() => void pin()}>
+          <Pin />
         </Action>
         <span className="flex-1" />
         <Action label="Close" onClick={onClose}>

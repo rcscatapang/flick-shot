@@ -292,11 +292,11 @@ fn save_to(app: &AppHandle, id: i64, folder: PathBuf) -> Result<PathBuf, String>
         .map_err(|e| e.to_string())
 }
 
-fn find(app: &AppHandle, id: i64) -> Result<Record, String> {
+pub fn find(app: &AppHandle, id: i64) -> Result<Record, String> {
     with_library(app, |library| library.find(id))
 }
 
-fn picture(app: &AppHandle, id: i64) -> Result<Picture, String> {
+pub fn picture(app: &AppHandle, id: i64) -> Result<Picture, String> {
     with_library(app, |library| library.picture(id))
 }
 

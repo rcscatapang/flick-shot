@@ -8,6 +8,7 @@ use tauri::{
 };
 
 use crate::{
+    pins,
     selection::{self, Tool},
     thumbnails, windows,
 };
@@ -28,6 +29,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&item("restore-thumbnail", "Restore Last Thumbnail")?)?;
+    menu.append(&item("unlock-pins", "Unlock Pins")?)?;
+    menu.append(&item("close-pins", "Close All Pins")?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&item("open", "Open Flick")?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -50,6 +53,8 @@ fn on_menu_event(app: &AppHandle<Wry>, id: &str) {
     }
     match id {
         "restore-thumbnail" => thumbnails::restore_last(app),
+        "unlock-pins" => pins::unlock_all(app),
+        "close-pins" => pins::close_all(app),
         "open" => windows::show_main(app),
         "quit" => app.exit(0),
         _ => {}
