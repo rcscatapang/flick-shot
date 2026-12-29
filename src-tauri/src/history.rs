@@ -4,7 +4,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
     capture, editor,
-    library::{self, LibraryError, Record},
+    library::{self, Library, LibraryError, Record},
     pins, settings, thumbnails,
 };
 
@@ -14,9 +14,7 @@ const DAY: i64 = 24 * 60 * 60 * 1000;
 fn is_in_use(app: &AppHandle, id: i64) -> bool {
     thumbnails::shows(app, id)
         || pins::shows(app, id)
-        || app
-            .get_webview_window(&format!("{}{id}", editor::LABEL))
-            .is_some()
+        || app.get_webview_window(&editor::label(id)).is_some()
 }
 
 /// Deletes a capture that history does not keep, once nothing shows it.
@@ -24,12 +22,18 @@ pub fn release(app: &AppHandle, id: i64) {
     if is_in_use(app, id) {
         return;
     }
-    let released = library::with(app, |library| match library.find(id) {
+    // Its drag files stay, because the app that took one can still be reading it.
+    report(library::with(app, |library| {
+        delete_unless_kept(library, id)
+    }));
+}
+
+fn delete_unless_kept(library: &Library, id: i64) -> Result<(), LibraryError> {
+    match library.find(id) {
         Ok(record) if !record.kept => library.delete(id),
         Ok(_) | Err(LibraryError::Gone) => Ok(()),
         Err(error) => Err(error),
-    });
-    report(released);
+    }
 }
 
 /// Deletes captures that are older than the limit.
@@ -49,20 +53,26 @@ pub fn delete_leftovers(app: &AppHandle) {
 
 /// One capture that cannot be deleted does not stop the others. The next run
 /// tries it again.
-fn delete_unused(
-    app: &AppHandle,
-    find: impl FnOnce(&library::Library) -> Result<Vec<i64>, LibraryError>,
-) {
+fn delete_unused(app: &AppHandle, find: impl FnOnce(&Library) -> Result<Vec<i64>, LibraryError>) {
     let ids = match library::with(app, find) {
         Ok(ids) => ids,
         Err(error) => return eprintln!("could not look for old captures: {error}"),
     };
+    if ids.is_empty() {
+        return;
+    }
     for id in ids {
         if !is_in_use(app, id) {
-            report(library::with(app, |library| library.delete(id)));
+            report(delete_files(app, id));
         }
     }
     changed(app);
+}
+
+/// Deletes a capture and every copy of it that Flick made.
+fn delete_files(app: &AppHandle, id: i64) -> Result<(), String> {
+    thumbnails::delete_drags(app, id);
+    library::with(app, |library| library.delete(id))
 }
 
 fn report(deleted: Result<(), String>) {
@@ -102,10 +112,10 @@ pub fn delete_all_captures(app: AppHandle) -> Result<(), String> {
 }
 
 fn delete(app: &AppHandle, id: i64) -> Result<(), String> {
-    library::with(app, |library| library.delete(id))?;
+    delete_files(app, id)?;
     thumbnails::forget(app, id);
     pins::forget(app, id);
-    if let Some(window) = app.get_webview_window(&format!("{}{id}", editor::LABEL)) {
+    if let Some(window) = app.get_webview_window(&editor::label(id)) {
         window.destroy().map_err(|e| e.to_string())?;
     }
     Ok(())

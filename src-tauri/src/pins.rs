@@ -3,16 +3,22 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use objc2::MainThreadMarker;
-use objc2_app_kit::NSScreen;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use serde::Deserialize;
 use tauri::{
+    async_runtime::channel,
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     AppHandle, Manager, WebviewWindow, Wry,
 };
 use tauri_nspanel::{ManagerExt, PanelHandle, PanelLevel};
 
-use crate::{backdrop, history, library::Record, panels, screen, thumbnails};
+use crate::{
+    backdrop, history,
+    library::{self, Record},
+    output, panels,
+    picture::Picture,
+    screen, thumbnails,
+};
 
 const LABEL: &str = "pin-";
 /// A new pin covers at most this part of the screen.
@@ -83,36 +89,51 @@ fn resized(frame: NSRect, ratio: f64, width: f64, anchor: Anchor) -> NSRect {
     NSRect::new(origin, size)
 }
 
-/// Commands that are not async run on the main thread, which panels need.
+/// Returns once the pin is on screen. The picture is drawn here, so that the
+/// main thread, which panels need, does not wait for it.
 #[tauri::command]
-pub fn pin_capture(app: AppHandle, id: i64) -> Result<(), String> {
+pub async fn pin_capture(app: AppHandle, id: i64) -> Result<(), String> {
+    let record = library::find(&app, id)?;
+    let picture = drawn(&app, id)?;
+    let (sender, mut shown) = channel(1);
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        // The page is gone if nobody listens.
+        let _ = sender.try_send(show(&handle, &record, &picture));
+    })
+    .map_err(|e| e.to_string())?;
+    let result = shown.recv().await;
+    result.ok_or("The pin could not be shown.")?
+}
+
+fn drawn(app: &AppHandle, id: i64) -> Result<Picture, String> {
+    library::picture(app, id)?
+        .drawn()
+        .map_err(|e| e.to_string())
+}
+
+fn show(app: &AppHandle, record: &Record, picture: &Picture) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
-    let record = thumbnails::find(&app, id)?;
-    let picture = thumbnails::picture(&app, id)?;
     let pins = app.state::<Pins>();
     let mut pins = pins.lock();
     let index = pins.iter().position(Option::is_none).unwrap_or(pins.len());
-    let panel = panels::get_or_create(&app, &format!("{LABEL}{index}"), PanelLevel::Floating)
+    let panel = panels::get_or_create(app, &format!("{LABEL}{index}"), PanelLevel::Floating)
         .map_err(|e| e.to_string())?;
 
-    let display = screen::display_with_pointer();
-    let screen = NSScreen::screens(mtm)
-        .iter()
-        .find(|screen| screen::id_of(screen) == display)
-        .or_else(|| NSScreen::mainScreen(mtm))
-        .ok_or("no display is connected")?;
+    let screen =
+        screen::screen_of(screen::display_with_pointer(), mtm).ok_or("no display is connected")?;
     let step = STEP * pins.iter().flatten().count() as f64;
     let window = panel.as_panel();
-    window.setFrame_display(first_frame(screen.visibleFrame(), &record, step), true);
+    window.setFrame_display(first_frame(screen.visibleFrame(), record, step), true);
     window.setHasShadow(true);
     window.setAlphaValue(1.0);
     window.setIgnoresMouseEvents(false);
-    backdrop::show(&panel.content_view(), &picture, mtm);
+    backdrop::show(&panel.content_view(), picture, mtm);
     panel.show();
 
     let pin = Pin {
-        id,
-        ratio: ratio_of(&record),
+        id: record.id,
+        ratio: ratio_of(record),
     };
     if index == pins.len() {
         pins.push(Some(pin));
@@ -128,7 +149,10 @@ fn ratio_of(record: &Record) -> f64 {
 
 /// Shows an edited capture as it is now. The width of its pins stays.
 pub fn update(app: &AppHandle, record: &Record) {
-    let picture = match thumbnails::picture(app, record.id) {
+    if !shows(app, record.id) {
+        return;
+    }
+    let picture = match drawn(app, record.id) {
         Ok(picture) => picture,
         Err(error) => return eprintln!("could not update the pins: {error}"),
     };
@@ -198,7 +222,7 @@ pub fn close_pin(window: WebviewWindow) {
 pub fn copy_pin(window: WebviewWindow) -> Result<(), String> {
     let app = window.app_handle();
     let id = panel_of(&window).and_then(|(_, index)| id_of(app, index));
-    thumbnails::copy_capture(app.clone(), id.ok_or("This pin is closed.")?)
+    output::copy_capture(app.clone(), id.ok_or("This pin is closed.")?)
 }
 
 #[tauri::command]
@@ -268,9 +292,9 @@ fn copy_or_save(app: &AppHandle, index: usize, save: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = if save {
-            thumbnails::save_capture(app.clone(), id).map(|_| ())
+            output::save_capture(app.clone(), id).map(|_| ())
         } else {
-            thumbnails::copy_capture(app.clone(), id)
+            output::copy_capture(app.clone(), id)
         };
         if let Err(error) = result {
             thumbnails::show_notice(&app, error);

@@ -1,24 +1,24 @@
 //! The captures that wait in a corner of the screen.
 
 use std::{
-    fs,
+    fs, io,
     path::{Component, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
 use drag::{DragItem, DragResult, Image};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSEvent, NSScreen};
+use objc2_app_kit::NSEvent;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use serde::Serialize;
 use tauri::{async_runtime::channel, ipc::Response, AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_nspanel::{ManagerExt, PanelLevel};
 
 use crate::{
-    capture, clipboard, history,
+    capture, history,
     library::{self, Record},
     output, panels,
-    picture::{Format, Picture},
+    picture::Format,
     screen,
     settings::{self, Corner},
     text::Found,
@@ -188,9 +188,12 @@ fn close(app: &AppHandle, key: u64) {
 pub fn forget(app: &AppHandle, id: i64) {
     let thumbnails = app.state::<Thumbnails>();
     let mut stack = thumbnails.lock();
-    stack.cards.retain(|card| card.id() != Some(id));
     stack.last_closed = stack.last_closed.filter(|last| *last != id);
-    send(app, &stack);
+    let before = stack.cards.len();
+    stack.cards.retain(|card| card.id() != Some(id));
+    if stack.cards.len() < before {
+        send(app, &stack);
+    }
 }
 
 /// The corner of the display, without the Dock and the menu bar.
@@ -234,12 +237,7 @@ pub fn fit_thumbnails(app: AppHandle, width: f64, height: f64) -> Result<(), Str
         panel.hide();
         return Ok(());
     }
-    let screens = NSScreen::screens(mtm);
-    let screen = screens
-        .iter()
-        .find(|screen| screen::id_of(screen) == Some(stack.display))
-        .or_else(|| NSScreen::mainScreen(mtm))
-        .ok_or("no display is connected")?;
+    let screen = screen::screen_of(Some(stack.display), mtm).ok_or("no display is connected")?;
     let corner = settings::current(&app).thumbnail_corner;
     let frame = frame(screen.visibleFrame(), NSSize::new(width, height), corner);
     panel.as_panel().setFrame_display(frame, true);
@@ -252,22 +250,6 @@ pub fn fit_thumbnails(app: AppHandle, width: f64, height: f64) -> Result<(), Str
 pub fn capture_preview(app: AppHandle, id: i64) -> Result<Response, String> {
     let png = library::with(&app, |library| library.preview_png(id))?;
     Ok(Response::new(png))
-}
-
-#[tauri::command(async)]
-pub fn copy_capture(app: AppHandle, id: i64) -> Result<(), String> {
-    let record = find(&app, id)?;
-    let settings = settings::current(&app);
-    let png = output::for_clipboard(&picture(&app, id)?, record.scale, &settings)
-        .map_err(|e| e.to_string())?;
-    clipboard::copy_png(&png).map_err(|e| e.to_string())
-}
-
-/// Saves to the folder from the settings and returns the new file.
-#[tauri::command(async)]
-pub fn save_capture(app: AppHandle, id: i64) -> Result<PathBuf, String> {
-    let folder = settings::current(&app).folder;
-    save_to(&app, id, folder)
 }
 
 /// Whether the pointer is on the thumbnails. The page cannot know, because
@@ -290,8 +272,10 @@ pub fn pointer_on_thumbnails(app: AppHandle) -> bool {
 pub fn prepare_drag(app: AppHandle, id: i64) -> Result<PathBuf, String> {
     let folder = drag_folder(&app)
         .map_err(|e| e.to_string())?
+        .join(id.to_string())
         .join(capture::now().to_string());
-    save_to(&app, id, folder)
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    output::save_to(&app, id, &folder)
 }
 
 /// Hands `file` to the system's drag and drop. Returns once the drag is over,
@@ -303,7 +287,7 @@ pub async fn drag_capture(window: WebviewWindow, id: i64, file: PathBuf) -> Resu
     if !file.starts_with(&folder) || file.components().any(|part| part == Component::ParentDir) {
         return Err("This file does not belong to a capture.".to_owned());
     }
-    let image = picture(&app, id)?
+    let image = library::picture(&app, id)?
         .fit(DRAG_IMAGE)
         .and_then(|small| small.encode(Format::Png, 2.0))
         .map_err(|e| e.to_string())?;
@@ -333,9 +317,17 @@ pub async fn drag_capture(window: WebviewWindow, id: i64, file: PathBuf) -> Resu
 /// Files for drags stay until the next start, because the other app can read
 /// them long after the drop.
 pub fn clear_drags(app: &AppHandle) {
-    let cleared = drag_folder(app).map(fs::remove_dir_all);
-    match cleared {
-        Ok(Err(error)) if error.kind() != std::io::ErrorKind::NotFound => {
+    delete_folder(drag_folder(app));
+}
+
+/// Removes the files that drags of one capture left behind.
+pub fn delete_drags(app: &AppHandle, id: i64) {
+    delete_folder(drag_folder(app).map(|folder| folder.join(id.to_string())));
+}
+
+fn delete_folder(folder: tauri::Result<PathBuf>) {
+    match folder.map(fs::remove_dir_all) {
+        Ok(Err(error)) if error.kind() != io::ErrorKind::NotFound => {
             eprintln!("could not remove old drag files: {error}");
         }
         Err(error) => eprintln!("could not remove old drag files: {error}"),
@@ -345,22 +337,6 @@ pub fn clear_drags(app: &AppHandle) {
 
 fn drag_folder(app: &AppHandle) -> tauri::Result<PathBuf> {
     Ok(app.path().app_cache_dir()?.join("drag"))
-}
-
-fn save_to(app: &AppHandle, id: i64, folder: PathBuf) -> Result<PathBuf, String> {
-    let record = find(app, id)?;
-    let settings = settings::current(app);
-    let name = output::file_name(record.taken_at);
-    output::save(&picture(app, id)?, record.scale, &settings, &folder, &name)
-        .map_err(|e| e.to_string())
-}
-
-pub fn find(app: &AppHandle, id: i64) -> Result<Record, String> {
-    library::with(app, |library| library.find(id))
-}
-
-pub fn picture(app: &AppHandle, id: i64) -> Result<Picture, String> {
-    library::with(app, |library| library.picture(id))
 }
 
 #[cfg(test)]

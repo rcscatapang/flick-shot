@@ -2,6 +2,7 @@
 
 use std::{
     collections::BTreeMap,
+    fs,
     path::PathBuf,
     sync::{PoisonError, RwLock},
 };
@@ -192,7 +193,7 @@ pub fn load(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .map_or_else(Settings::default, Settings::from_saved)
         .with_a_known_preset();
     if settings.folder.as_os_str().is_empty() {
-        settings.folder = app.path().picture_dir()?.join("Flick");
+        settings.folder = own_folder(app)?;
     }
     // A tool that is newer than the saved settings gets its default.
     for (tool, keys) in shortcuts::defaults() {
@@ -200,6 +201,23 @@ pub fn load(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
     app.manage(SettingsState(RwLock::new(settings)));
     Ok(())
+}
+
+fn own_folder(app: &AppHandle) -> tauri::Result<PathBuf> {
+    Ok(app.path().picture_dir()?.join("Flick"))
+}
+
+/// Where captures are saved. Flick creates its own folder when it is needed.
+/// Another folder that is missing can be on a disk that is not connected, so it
+/// stays missing and saving fails.
+pub fn save_folder(app: &AppHandle) -> PathBuf {
+    let folder = current(app).folder;
+    if own_folder(app).is_ok_and(|own| own == folder) {
+        if let Err(error) = fs::create_dir_all(&folder) {
+            eprintln!("could not create {}: {error}", folder.display());
+        }
+    }
+    folder
 }
 
 pub fn current(app: &AppHandle) -> Settings {

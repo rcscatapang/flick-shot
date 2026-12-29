@@ -12,7 +12,7 @@ use crate::{
     geometry::Rect,
     history,
     library::{self, Entry, LibraryError, Mode},
-    output::{self, OutputError},
+    output::{self, OutputError, Source},
     picture::{Picture, PictureError},
     presets,
     screen::{self, Frozen, ScreenError},
@@ -163,29 +163,31 @@ pub fn deliver(app: &AppHandle, capture: &Capture, display: u32) -> Result<(), C
         kept: settings.keep_history,
     };
     let mut record = library.add(capture, entry)?;
-    let name = output::file_name(record.taken_at);
-    let mut picture = capture.picture.clone();
+    let mut source = Source::of(&library, &record)?;
+    // The pixels in memory do not have to be decoded.
+    source.picture = capture.picture.clone();
     if let Some(preset) = settings.preset_for(capture.mode) {
         if let Some(problem) = presets::apply(app, record.id, preset) {
             thumbnails::show_notice(app, problem);
         }
         record = library.find(record.id)?;
-        picture = library.picture(record.id)?;
+        source = Source::of(&library, &record)?;
     }
     let id = record.id;
+    let name = output::file_name(record.taken_at);
     if settings.show_thumbnail {
         thumbnails::show_capture(app, record, display);
     }
-    history::delete_old(app);
+    history::changed(app);
     if settings.copy_after_capture {
-        let png = output::for_clipboard(&picture, capture.scale, &settings)?;
-        clipboard::copy_png(&png)?;
+        clipboard::copy_png(&source.for_clipboard(&settings)?)?;
     }
     if settings.save_after_capture {
-        let folder = &settings.folder;
-        output::save(&picture, capture.scale, &settings, folder, &name)?;
+        source.save(&settings, &settings::save_folder(app), &name)?;
     }
     history::release(app, id);
+    // Last, because a long history can take a while.
+    history::delete_old(app);
     Ok(())
 }
 

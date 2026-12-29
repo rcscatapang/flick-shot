@@ -1,5 +1,5 @@
 //! Positions on screen are in points, from the top left of the main display.
-//! Pictures are in pixels. This is the only place that converts between them.
+//! Pictures are in pixels. Areas are converted here, and nowhere else.
 
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +54,12 @@ impl Rect {
             y: self.y + display.y,
             ..self
         }
+    }
+
+    /// The width and height of a picture of the whole rectangle.
+    pub fn pixel_size(self, scale: f64) -> (usize, usize) {
+        let pixels = |points: f64| (points * scale).round() as usize;
+        (pixels(self.width), pixels(self.height))
     }
 
     /// Rounds each edge to the nearest pixel and cuts off what lies outside the

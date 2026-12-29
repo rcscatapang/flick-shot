@@ -12,8 +12,9 @@ use tauri::{AppHandle, Manager};
 use crate::{
     capture::Capture,
     flick_file::{self, About, Contents},
+    geometry::PixelRect,
     picture::{Format, Picture, PictureError},
-    store::{Store, StoreError},
+    store::{Store, StoreError, CAPTURES},
 };
 
 const ORIGINAL: &str = "original.png";
@@ -21,6 +22,9 @@ const EDITED: &str = "edited.png";
 const DOCUMENT: &str = "document.json";
 /// The longer side of the small copy for lists, in pixels.
 const PREVIEW_SIZE: usize = 600;
+/// A picture that is this many times as high as it is wide shows only its top in
+/// lists. The whole of it would be a thin line.
+const TALL: usize = 3;
 const COLUMNS: &str = "id, taken_at, mode, width, height, scale, version, redacted, kept";
 
 #[derive(Debug, thiserror::Error)]
@@ -85,6 +89,7 @@ pub struct Record {
     /// The original still holds what a redaction hides.
     pub redacted: bool,
     /// Whether history holds it. Otherwise it goes when nothing shows it.
+    #[serde(skip)]
     pub kept: bool,
 }
 
@@ -103,7 +108,7 @@ pub struct Library<'a> {
 
 /// The library in the app's data folder.
 pub fn of(app: &AppHandle) -> Result<Library<'_>, tauri::Error> {
-    let folder = app.path().app_data_dir()?.join("captures");
+    let folder = app.path().app_data_dir()?.join(CAPTURES);
     Ok(Library::new(app.state::<Store>().inner(), folder))
 }
 
@@ -114,6 +119,15 @@ pub fn with<T>(
 ) -> Result<T, String> {
     let library = of(app).map_err(|e| e.to_string())?;
     action(&library).map_err(|e| e.to_string())
+}
+
+pub fn find(app: &AppHandle, id: i64) -> Result<Record, String> {
+    with(app, |library| library.find(id))
+}
+
+/// The image as a person last saw it.
+pub fn picture(app: &AppHandle, id: i64) -> Result<Picture, String> {
+    with(app, |library| library.picture(id))
 }
 
 impl<'a> Library<'a> {
@@ -144,6 +158,11 @@ impl<'a> Library<'a> {
         if let Err(error) = write(&self.path(id), ORIGINAL, &png) {
             self.delete(id)?;
             return Err(error.into());
+        }
+        // The pixels are in memory here. Reading them from the file again would
+        // make the thumbnail wait. Without a preview, `preview_png` makes one.
+        if let Err(error) = self.write_preview(id, 0, &capture.picture) {
+            eprintln!("could not store the preview: {error}");
         }
         self.find(id)
     }
@@ -193,21 +212,42 @@ impl<'a> Library<'a> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             png => return Ok(png?),
         }
-        let png = self
-            .picture(id)?
-            .fit(PREVIEW_SIZE)?
-            .encode(Format::Png, 1.0)?;
-        write(&self.path(id), &name, &png)?;
+        self.write_preview(id, record.version, &self.picture(id)?)
+    }
+
+    fn write_preview(
+        &self,
+        id: i64,
+        version: u32,
+        picture: &Picture,
+    ) -> Result<Vec<u8>, LibraryError> {
+        let (width, height) = picture.size();
+        let shown = if height > TALL * width {
+            picture.crop(PixelRect {
+                x: 0,
+                y: 0,
+                width,
+                height: (width * 3).div_ceil(4),
+            })?
+        } else {
+            picture.clone()
+        };
+        let png = shown.fit(PREVIEW_SIZE)?.encode(Format::Png, 1.0)?;
+        write(&self.path(id), &preview_name(version), &png)?;
         Ok(png)
     }
 
     /// The image as a person last saw it.
     pub fn picture(&self, id: i64) -> Result<Picture, LibraryError> {
-        let png = match fs::read(self.path(id).join(EDITED)) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => self.original_png(id)?,
-            png => png?,
-        };
-        Ok(Picture::decode(&png)?)
+        Ok(Picture::decode(&self.picture_png(id)?)?)
+    }
+
+    /// The bytes of the same image.
+    pub fn picture_png(&self, id: i64) -> Result<Vec<u8>, LibraryError> {
+        match fs::read(self.path(id).join(EDITED)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => self.original_png(id),
+            png => Ok(png?),
+        }
     }
 
     pub fn original_png(&self, id: i64) -> Result<Vec<u8>, LibraryError> {
@@ -235,6 +275,7 @@ impl<'a> Library<'a> {
         let folder = self.path(id);
         write(&folder, EDITED, &picture.encode(Format::Png, record.scale)?)?;
         write(&folder, DOCUMENT, document.as_bytes())?;
+        self.write_preview(id, record.version + 1, picture)?;
         let (width, height) = picture.size();
         self.store.connection().execute(
             "UPDATE captures
@@ -379,7 +420,7 @@ mod tests {
     fn age_counts_from_when_a_capture_was_added() {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path()).unwrap();
-        let library = Library::new(&store, folder.path().join("captures"));
+        let library = Library::new(&store, folder.path().join(CAPTURES));
         let old = library.add(&capture(), entry(1000)).unwrap().id;
         let new = library.add(&capture(), entry(2000)).unwrap().id;
         assert_eq!(library.added_before(2000).unwrap(), [old]);
@@ -392,7 +433,7 @@ mod tests {
     fn an_imported_capture_is_a_new_one_with_the_same_contents() {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path()).unwrap();
-        let library = Library::new(&store, folder.path().join("captures"));
+        let library = Library::new(&store, folder.path().join(CAPTURES));
         let id = library.add(&capture(), entry(1000)).unwrap().id;
         let edited = picture_of(1, 1, &[7, 7, 7, 255]);
         library.save_edit(id, "{}", &edited, true).unwrap();
@@ -410,7 +451,7 @@ mod tests {
     fn a_preview_follows_an_edit() {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path()).unwrap();
-        let library = Library::new(&store, folder.path().join("captures"));
+        let library = Library::new(&store, folder.path().join(CAPTURES));
         let id = library.add(&capture(), entry(1000)).unwrap().id;
         let before = library.preview_png(id).unwrap();
         assert_eq!(library.preview_png(id).unwrap(), before);
@@ -423,10 +464,33 @@ mod tests {
     }
 
     #[test]
+    fn the_preview_of_a_long_page_is_its_top() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path()).unwrap();
+        let library = Library::new(&store, folder.path().join(CAPTURES));
+        let preview_of = |width: usize, height: usize| {
+            // The first row is white, and the others are black.
+            let mut pixels = [0, 0, 0, 255].repeat(width * height);
+            pixels[..width * 4].fill(255);
+            let long = Capture {
+                picture: picture_of(width, height, &pixels),
+                ..capture()
+            };
+            let id = library.add(&long, entry(1000)).unwrap().id;
+            Picture::decode(&library.preview_png(id).unwrap()).unwrap()
+        };
+        let top = preview_of(4, 13);
+        assert_eq!(top.size(), (4, 3));
+        assert_eq!(pixels_of(&top)[..16], [255; 16]);
+        assert_eq!(preview_of(4, 12).size(), (4, 12));
+        assert_eq!(preview_of(1, 100).size(), (1, 1));
+    }
+
+    #[test]
     fn a_capture_comes_back_with_the_same_pixels() {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path()).unwrap();
-        let library = Library::new(&store, folder.path().join("captures"));
+        let library = Library::new(&store, folder.path().join(CAPTURES));
         let record = library.add(&capture(), entry(1000)).unwrap();
         assert_eq!(library.find(record.id).unwrap(), record);
         assert_eq!(pixels_of(&library.picture(record.id).unwrap()), PIXELS);
@@ -436,7 +500,7 @@ mod tests {
     fn an_edit_replaces_the_picture_but_not_the_original() {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path()).unwrap();
-        let library = Library::new(&store, folder.path().join("captures"));
+        let library = Library::new(&store, folder.path().join(CAPTURES));
         let id = library.add(&capture(), entry(1000)).unwrap().id;
         assert_eq!(library.document(id).unwrap(), None);
 
@@ -454,7 +518,7 @@ mod tests {
     fn deleting_removes_the_images_and_can_run_twice() {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path()).unwrap();
-        let library = Library::new(&store, folder.path().join("captures"));
+        let library = Library::new(&store, folder.path().join(CAPTURES));
         let id = library.add(&capture(), entry(1000)).unwrap().id;
         let other = library.add(&capture(), entry(2000)).unwrap().id;
         library.delete(id).unwrap();

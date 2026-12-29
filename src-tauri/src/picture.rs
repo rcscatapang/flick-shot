@@ -199,6 +199,15 @@ impl Picture {
         .ok_or(PictureError::Decode)
     }
 
+    /// A copy whose pixels are in memory. A picture from a file is decoded only
+    /// when something draws it, which for AppKit is on the main thread.
+    pub fn drawn(&self) -> Result<Picture, PictureError> {
+        let (width, height) = self.size();
+        let canvas = Canvas::new(width, height, self)?;
+        canvas.draw(self, 0, 0);
+        canvas.into_picture()
+    }
+
     /// A copy that is at most `size` pixels wide and high.
     pub fn fit(&self, size: usize) -> Result<Picture, PictureError> {
         let (width, height) = self.size();

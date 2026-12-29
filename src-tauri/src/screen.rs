@@ -6,7 +6,7 @@ use std::{
 };
 
 use block2::RcBlock;
-use objc2::{rc::Retained, runtime::AnyObject, AllocAnyThread};
+use objc2::{rc::Retained, runtime::AnyObject, AllocAnyThread, MainThreadMarker};
 use objc2_app_kit::NSScreen;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -91,6 +91,14 @@ pub fn id_of(screen: &NSScreen) -> Option<u32> {
     Some(number.downcast_ref::<NSNumber>()?.unsignedIntValue())
 }
 
+/// The screen of a display, or the main one if it is not connected.
+pub fn screen_of(display: Option<u32>, mtm: MainThreadMarker) -> Option<Retained<NSScreen>> {
+    NSScreen::screens(mtm)
+        .iter()
+        .find(|screen| id_of(screen) == display)
+        .or_else(|| NSScreen::mainScreen(mtm))
+}
+
 pub fn display_with_pointer() -> Option<u32> {
     let point = pointer();
     let mut display = 0;
@@ -130,11 +138,7 @@ impl Camera {
     /// `area` counts from the display's corner. `None` if it is empty. Blocks.
     pub fn new(display: Display, area: Rect) -> Result<Option<Camera>, ScreenError> {
         let scale = display.scale;
-        let size = (
-            (display.frame.width * scale).round() as usize,
-            (display.frame.height * scale).round() as usize,
-        );
-        let Some(pixels) = area.to_pixels(scale, size) else {
+        let Some(pixels) = area.to_pixels(scale, display.frame.pixel_size(scale)) else {
             return Ok(None);
         };
         let content = shareable_content()?;
@@ -181,11 +185,11 @@ pub fn capture_window(id: u32) -> Result<Picture, ScreenError> {
     let answer = unsafe {
         let filter =
             SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window);
-        let size = filter.contentRect().size;
         let scale = f64::from(filter.pointPixelScale());
+        let (width, height) = from_cg(filter.contentRect()).pixel_size(scale);
         let config = SCStreamConfiguration::new();
-        config.setWidth((size.width * scale).round() as usize);
-        config.setHeight((size.height * scale).round() as usize);
+        config.setWidth(width);
+        config.setHeight(height);
         config.setShowsCursor(false);
         config.setIgnoreShadowsSingleWindow(true);
         capture_image(&filter, &config)
@@ -313,9 +317,10 @@ fn start_capture(
             scale: f64::from(filter.pointPixelScale()),
         };
         // Without a size, the picture can be smaller than the display.
+        let (width, height) = info.frame.pixel_size(info.scale);
         let config = SCStreamConfiguration::new();
-        config.setWidth((info.frame.width * info.scale).round() as usize);
-        config.setHeight((info.frame.height * info.scale).round() as usize);
+        config.setWidth(width);
+        config.setHeight(height);
         config.setShowsCursor(false);
         (info, capture_image(&filter, &config))
     }

@@ -16,7 +16,7 @@ use objc2_vision::{
 use serde::Serialize;
 use tauri::{AppHandle, Url};
 
-use crate::{clipboard, picture::Picture, settings, thumbnails};
+use crate::{clipboard, library, picture::Picture, settings, thumbnails};
 
 /// How long a read can take before a person hears about it.
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -133,7 +133,7 @@ pub fn copy(app: &AppHandle, picture: &Picture) -> Result<(), TextError> {
 /// hidden.
 #[tauri::command(async)]
 pub fn copy_capture_text(app: AppHandle, id: i64) -> Result<(), String> {
-    copy(&app, &thumbnails::picture(&app, id)?).map_err(|e| e.to_string())
+    copy(&app, &library::picture(&app, id)?).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]

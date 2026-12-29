@@ -21,6 +21,12 @@ use crate::{
 };
 
 pub const LABEL: &str = "editor-";
+
+/// The window that edits the capture with this id.
+pub fn label(id: i64) -> String {
+    format!("{LABEL}{id}")
+}
+
 /// In pixels.
 const LARGEST_BACKGROUND: usize = 3840;
 /// Room for the toolbars around the picture, in points.
@@ -60,12 +66,12 @@ struct Size {
 /// Opens the editor for a capture, or shows the one that is open.
 #[tauri::command]
 pub async fn open_editor(app: AppHandle, id: i64) -> Result<(), String> {
-    let record = thumbnails::find(&app, id)?;
+    let record = library::find(&app, id)?;
     open(&app, &record).map_err(|e| e.to_string())
 }
 
 fn open(app: &AppHandle, record: &Record) -> tauri::Result<()> {
-    let label = format!("{LABEL}{}", record.id);
+    let label = label(record.id);
     windows::show_dock_icon(app);
     if let Some(window) = app.get_webview_window(&label) {
         window.unminimize()?;
