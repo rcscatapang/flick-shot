@@ -6,7 +6,11 @@ use std::{
     sync::{PoisonError, RwLock},
 };
 
-use serde::{Deserialize, Serialize};
+use serde::{
+    de::{value, IntoDeserializer},
+    Deserialize, Deserializer, Serialize,
+};
+use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 
@@ -46,9 +50,10 @@ pub struct Settings {
     pub presets: Vec<Preset>,
     /// Which captures go on a background by themselves.
     pub auto_background: AutoBackground,
-    /// The name of the preset for them.
+    /// The name of the preset for them. `None` only if there are no presets.
     pub auto_preset: Option<String>,
     /// Keys such as `Control+Shift+Digit4`. `None` turns a shortcut off.
+    #[serde(deserialize_with = "known_tools")]
     pub shortcuts: BTreeMap<Tool, Option<String>>,
 }
 
@@ -63,7 +68,21 @@ pub enum FileFormat {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Preset {
     pub name: String,
-    pub background: serde_json::Value,
+    pub background: Value,
+}
+
+/// Leaves out the tools that only a newer Flick has.
+fn known_tools<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<Tool, Option<String>>, D::Error> {
+    let mut known = BTreeMap::new();
+    for (name, keys) in BTreeMap::<String, Option<String>>::deserialize(deserializer)? {
+        let name: value::StringDeserializer<value::Error> = name.into_deserializer();
+        if let Ok(tool) = Tool::deserialize(name) {
+            known.insert(tool, keys);
+        }
+    }
+    Ok(known)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +137,39 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// One value that this version cannot read does not take the others with it.
+    fn from_saved(saved: Value) -> Settings {
+        let Value::Object(saved) = saved else {
+            return Settings::default();
+        };
+        let mut readable = Map::new();
+        for (name, value) in saved {
+            let alone = Value::Object(Map::from_iter([(name.clone(), value.clone())]));
+            match Settings::deserialize(alone) {
+                Ok(_) => {
+                    readable.insert(name, value);
+                }
+                Err(error) => {
+                    eprintln!("ignored the setting {name}: {error}");
+                    if name == "historyDays" {
+                        // The default would delete captures that a person kept.
+                        readable.insert(name, Value::Null);
+                    }
+                }
+            }
+        }
+        Settings::deserialize(Value::Object(readable)).unwrap_or_default()
+    }
+
+    /// Makes sure that the preset for new captures is one that exists.
+    fn with_a_known_preset(mut self) -> Settings {
+        let exists = |name: &String| self.presets.iter().any(|preset| preset.name == *name);
+        if !self.auto_preset.as_ref().is_some_and(exists) {
+            self.auto_preset = self.presets.first().map(|preset| preset.name.clone());
+        }
+        self
+    }
+
     /// The preset that a new capture gets by itself.
     pub fn preset_for(&self, mode: Mode) -> Option<&Preset> {
         let applies = match self.auto_background {
@@ -135,7 +187,10 @@ pub struct SettingsState(RwLock<Settings>);
 
 /// Falls back to the defaults if the saved settings cannot be read.
 pub fn load(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let mut settings: Settings = app.state::<Store>().recall(NAME)?.unwrap_or_default();
+    let saved: Option<Value> = app.state::<Store>().recall(NAME)?;
+    let mut settings = saved
+        .map_or_else(Settings::default, Settings::from_saved)
+        .with_a_known_preset();
     if settings.folder.as_os_str().is_empty() {
         settings.folder = app.path().picture_dir()?.join("Flick");
     }
@@ -175,7 +230,8 @@ pub fn update_settings(app: AppHandle, settings: Settings) -> Result<(), String>
         quality: settings.quality.clamp(1, 100),
         shortcuts: current(&app).shortcuts,
         ..settings
-    };
+    }
+    .with_a_known_preset();
     save(&app, settings).map_err(|e| e.to_string())?;
     history::delete_old(&app);
     Ok(())
@@ -261,7 +317,7 @@ mod tests {
     fn a_preset_applies_only_to_the_chosen_captures() {
         let preset = Preset {
             name: "Blog".to_owned(),
-            background: serde_json::Value::Null,
+            background: Value::Null,
         };
         let mut settings = Settings {
             presets: vec![preset],
@@ -271,8 +327,39 @@ mod tests {
         };
         assert!(settings.preset_for(Mode::Window).is_some());
         assert!(settings.preset_for(Mode::Area).is_none());
-        settings.auto_preset = Some("Deleted".to_owned());
-        assert!(settings.preset_for(Mode::Window).is_none());
+        // Settings shows the first preset when the chosen one is gone, or when
+        // none was chosen, so that one has to apply.
+        for gone in [Some("Deleted".to_owned()), None] {
+            settings.auto_preset = gone;
+            settings = settings.with_a_known_preset();
+            assert_eq!(settings.preset_for(Mode::Window).unwrap().name, "Blog");
+        }
+        settings.presets.clear();
+        assert_eq!(settings.with_a_known_preset().auto_preset, None);
+    }
+
+    #[test]
+    fn a_value_from_a_newer_version_does_not_reset_the_others() {
+        let saved = serde_json::json!({
+            "historyDays": null,
+            "copyAfterCapture": false,
+            "format": "webp",
+            "shortcuts": { "area": null, "record": "Alt+KeyR", "text": "Alt+KeyT" },
+        });
+        let settings = Settings::from_saved(saved);
+        assert_eq!(settings.history_days, None);
+        assert!(!settings.copy_after_capture);
+        assert_eq!(settings.format, FileFormat::Png);
+        assert_eq!(
+            settings.shortcuts,
+            BTreeMap::from([
+                (Tool::Area, None),
+                (Tool::Text, Some("Alt+KeyT".to_owned()))
+            ])
+        );
+        // Deleting too little is better than deleting too much.
+        let unclear = Settings::from_saved(serde_json::json!({ "historyDays": "forever" }));
+        assert_eq!(unclear.history_days, None);
     }
 
     #[test]
