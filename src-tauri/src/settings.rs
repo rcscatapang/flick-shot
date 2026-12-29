@@ -195,8 +195,14 @@ pub fn set_shortcut(app: AppHandle, tool: Tool, keys: Option<String>) -> Result<
         }
         shortcuts::check(keys).map_err(|e| e.to_string())?;
     }
-    settings.shortcuts.insert(tool, keys);
-    save(&app, settings).map_err(|e| e.to_string())
+    let is_off = keys.is_none();
+    let before = settings.shortcuts.insert(tool, keys).flatten();
+    save(&app, settings).map_err(|e| e.to_string())?;
+    // New keys start to work when the page ends its pause.
+    if let (true, Some(before)) = (is_off, before) {
+        shortcuts::turn_off(&app, &before);
+    }
+    Ok(())
 }
 
 /// Lets a person press keys that are already a shortcut while they choose new
