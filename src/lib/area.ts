@@ -3,18 +3,99 @@ export interface Point {
   y: number;
 }
 
-/** In points, from the top left of the display. */
-export interface Area extends Point {
+export interface Size {
   width: number;
   height: number;
 }
 
-/** The area between two corners, dragged in any direction. */
-export function areaBetween(from: Point, to: Point): Area {
-  return {
-    x: Math.min(from.x, to.x),
-    y: Math.min(from.y, to.y),
-    width: Math.abs(to.x - from.x),
-    height: Math.abs(to.y - from.y),
+/** In points, from the top left of the display. */
+export interface Area extends Point, Size {}
+
+export const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
+export type Handle = (typeof HANDLES)[number];
+
+/**
+ * The area between two corners, dragged in any direction and kept inside
+ * `bounds`. `ratio` is width divided by height.
+ */
+export function areaBetween(
+  anchor: Point,
+  to: Point,
+  bounds: Size,
+  ratio: number | null = null,
+): Area {
+  const leftwards = to.x < anchor.x;
+  const upwards = to.y < anchor.y;
+  const space = {
+    width: leftwards ? anchor.x : bounds.width - anchor.x,
+    height: upwards ? anchor.y : bounds.height - anchor.y,
   };
+  let width = Math.min(Math.abs(to.x - anchor.x), space.width);
+  let height = Math.min(Math.abs(to.y - anchor.y), space.height);
+  if (ratio) {
+    width = Math.min(
+      Math.max(width, height * ratio),
+      space.width,
+      space.height * ratio,
+    );
+    height = width / ratio;
+  }
+  return {
+    x: leftwards ? anchor.x - width : anchor.x,
+    y: upwards ? anchor.y - height : anchor.y,
+    width,
+    height,
+  };
+}
+
+/** Moves one edge or corner of the area to a point. */
+export function resizeArea(
+  area: Area,
+  handle: Handle,
+  to: Point,
+  bounds: Size,
+  ratio: number | null = null,
+): Area {
+  const anchor = {
+    x: handle.includes("w") ? area.x + area.width : area.x,
+    y: handle.includes("n") ? area.y + area.height : area.y,
+  };
+  const corner = { ...to };
+  if (handle === "e" || handle === "w") {
+    const height = ratio ? 0 : area.height;
+    corner.y = anchor.y + height;
+  }
+  if (handle === "n" || handle === "s") {
+    const width = ratio ? 0 : area.width;
+    corner.x = anchor.x + width;
+  }
+  return areaBetween(anchor, corner, bounds, ratio);
+}
+
+export function moveArea(area: Area, by: Point, bounds: Size): Area {
+  return {
+    ...area,
+    x: clamp(area.x + by.x, 0, bounds.width - area.width),
+    y: clamp(area.y + by.y, 0, bounds.height - area.height),
+  };
+}
+
+/** Gives the area a new size, and moves it only if it would not fit. */
+export function resizeTo(area: Area, size: Size, bounds: Size): Area {
+  const width = clamp(size.width, 1, bounds.width);
+  const height = clamp(size.height, 1, bounds.height);
+  return moveArea({ x: area.x, y: area.y, width, height }, { x: 0, y: 0 }, bounds);
+}
+
+export function contains(area: Area, point: Point): boolean {
+  return (
+    point.x >= area.x &&
+    point.x < area.x + area.width &&
+    point.y >= area.y &&
+    point.y < area.y + area.height
+  );
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
 }

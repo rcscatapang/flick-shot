@@ -4,6 +4,7 @@
 //! the page, so it is on screen before the page draws anything.
 
 use std::{
+    error::Error,
     ffi::c_void,
     sync::{Mutex, PoisonError},
     time::Instant,
@@ -16,23 +17,37 @@ use objc2_app_kit::{
 };
 use objc2_core_graphics::CGImage;
 use objc2_foundation::{ns_string, NSNumber};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
     async_runtime::spawn_blocking, ipc::Response, AppHandle, Emitter, Manager, State, WebviewWindow,
 };
 use tauri_nspanel::{ManagerExt, PanelLevel};
 
 use crate::{
-    clipboard,
+    capture::{self, CaptureError, LastArea, Target},
+    countdown,
     geometry::{Point, Rect},
     panels,
     picture::{Format, Picture},
-    screen::{self, Display, Frozen},
+    screen::{self, Display, Frozen, Window},
     windows,
 };
 
 const LABEL: &str = "selection-";
 const STARTED_EVENT: &str = "selection-started";
+const CLOSED: &str = "The selection is closed.";
+
+/// What a shortcut or a menu item starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Tool {
+    Area,
+    Window,
+    Fullscreen,
+    LastArea,
+    /// Offers every way to capture, and lets the area be changed first.
+    All,
+}
 
 #[derive(Default)]
 enum Session {
@@ -40,7 +55,16 @@ enum Session {
     Idle,
     /// The displays are being captured.
     Starting,
-    Open(Vec<Frozen>),
+    Open(Open),
+}
+
+#[derive(Clone)]
+struct Open {
+    tool: Tool,
+    displays: Vec<Frozen>,
+    /// From front to back.
+    windows: Vec<Window>,
+    last_area: Option<LastArea>,
 }
 
 #[derive(Default)]
@@ -55,30 +79,55 @@ impl Selection {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn display(&self, id: u32) -> Option<Frozen> {
+    fn open(&self) -> Option<Open> {
         match &*self.lock() {
-            Session::Open(displays) => displays.iter().find(|f| f.display.id == id).cloned(),
+            Session::Open(open) => Some(open.clone()),
             Session::Idle | Session::Starting => None,
         }
     }
 }
 
-/// What a page needs to draw its display.
+/// What a page needs to draw its display. Positions are in points from the
+/// display's top left.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Started {
+    tool: Tool,
     /// Pixels per point.
     scale: f64,
-    /// Where the pointer is on this display, in points.
+    /// `None` if the pointer is on another display.
     pointer: Option<Point>,
+    windows: Vec<WindowArea>,
+    last_area: Option<Rect>,
 }
 
-impl Started {
-    fn on(display: Display) -> Self {
+#[derive(Clone, Serialize)]
+struct WindowArea {
+    id: u32,
+    area: Rect,
+}
+
+impl Open {
+    fn on(&self, display: Display) -> Started {
+        let windows = self.windows.iter().map(|window| WindowArea {
+            id: window.id,
+            area: window.frame.relative_to(display.frame),
+        });
+        let last_area = self
+            .last_area
+            .as_ref()
+            .filter(|last| last.display == screen::hardware(display.id));
         Started {
+            tool: self.tool,
             scale: display.scale,
             pointer: screen::pointer().on(display.frame),
+            windows: windows.collect(),
+            last_area: last_area.map(|last| last.area),
         }
+    }
+
+    fn display(&self, id: u32) -> Option<&Frozen> {
+        self.displays.iter().find(|frozen| frozen.display.id == id)
     }
 }
 
@@ -95,9 +144,9 @@ pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Freezes the screen and shows the selection. A second call while it is open
-/// closes it, so that the shortcut always gets a person out.
-pub fn start(app: &AppHandle) {
+/// Starts a capture. A second call while the selection is open closes it, so
+/// that the shortcut always gets a person out.
+pub fn start(app: &AppHandle, tool: Tool) {
     if !screen::has_permission() {
         windows::show_main(app);
         return;
@@ -116,49 +165,79 @@ pub fn start(app: &AppHandle) {
     }
     drop(session);
     let app = app.clone();
-    spawn_blocking(move || match screen::freeze() {
-        Ok(displays) => {
-            let frozen = pressed.elapsed();
-            app.state::<Selection>()
-                .replace(Session::Open(displays.clone()));
-            let handle = app.clone();
-            let shown = app.run_on_main_thread(move || {
-                if let Err(error) = show(&handle, &displays) {
-                    eprintln!("could not show the selection: {error}");
-                    close(&handle);
-                    return;
-                }
-                eprintln!(
-                    "selection visible after {} ms, {} ms of it to capture",
-                    pressed.elapsed().as_millis(),
-                    frozen.as_millis()
-                );
-            });
-            if let Err(error) = shown {
-                eprintln!("could not show the selection: {error}");
-            }
-        }
-        Err(error) => {
-            eprintln!("could not freeze the screen: {error}");
-            app.state::<Selection>().replace(Session::Idle);
+    spawn_blocking(move || {
+        if let Err(error) = freeze_and_continue(&app, tool, pressed) {
+            eprintln!("could not capture the screen: {error}");
+            close(&app);
         }
     });
 }
 
-fn show(app: &AppHandle, displays: &[Frozen]) -> tauri::Result<()> {
+fn freeze_and_continue(
+    app: &AppHandle,
+    tool: Tool,
+    pressed: Instant,
+) -> Result<(), Box<dyn Error>> {
+    let displays = screen::freeze()?;
+    let last_area = capture::last_area(app);
+    let direct = match tool {
+        Tool::Fullscreen => displays
+            .iter()
+            .find(|frozen| screen::pointer().on(frozen.display.frame).is_some())
+            .map(|frozen| (frozen, Target::Fullscreen)),
+        // Falls back to a selection if the display is gone.
+        Tool::LastArea => last_area.as_ref().and_then(|last| {
+            let frozen = displays
+                .iter()
+                .find(|frozen| screen::hardware(frozen.display.id) == last.display)?;
+            Some((frozen, Target::Area { area: last.area }))
+        }),
+        Tool::Area | Tool::Window | Tool::All => None,
+    };
+    if let Some((frozen, target)) = direct {
+        app.state::<Selection>().replace(Session::Idle);
+        capture::deliver(&capture::take(app, frozen, target)?)?;
+        return Ok(());
+    }
+    let open = Open {
+        tool: if tool == Tool::LastArea {
+            Tool::Area
+        } else {
+            tool
+        },
+        displays,
+        windows: screen::windows(),
+        last_area,
+    };
+    let frozen = pressed.elapsed();
+    app.state::<Selection>()
+        .replace(Session::Open(open.clone()));
+    let handle = app.clone();
+    app.run_on_main_thread(move || match show(&handle, &open) {
+        Ok(()) => eprintln!(
+            "selection visible after {} ms, {} ms of it to capture",
+            pressed.elapsed().as_millis(),
+            frozen.as_millis()
+        ),
+        Err(error) => {
+            eprintln!("could not show the selection: {error}");
+            close(&handle);
+        }
+    })?;
+    Ok(())
+}
+
+fn show(app: &AppHandle, open: &Open) -> tauri::Result<()> {
     let mtm = MainThreadMarker::new().expect("panels are shown on the main thread");
     for screen in NSScreen::screens(mtm) {
-        let Some(frozen) = displays
-            .iter()
-            .find(|frozen| Some(frozen.display.id) == display_id(&screen))
-        else {
+        let Some(frozen) = display_id(&screen).and_then(|id| open.display(id)) else {
             continue;
         };
         let label = label(frozen.display.id);
         let panel = panels::get_or_create(app, &label, PanelLevel::ScreenSaver)?;
         panel.as_panel().setFrame_display(screen.frame(), false);
         put_behind_page(&panel.content_view(), &frozen.picture, mtm);
-        let started = Started::on(frozen.display);
+        let started = open.on(frozen.display);
         let has_pointer = started.pointer.is_some();
         app.emit_to(&label, STARTED_EVENT, started)?;
         panel.show();
@@ -197,7 +276,7 @@ fn remove_picture(content: &NSView) {
 }
 
 /// Hides every panel and lets go of the pictures.
-fn close(app: &AppHandle) -> Vec<Frozen> {
+fn close(app: &AppHandle) -> Option<Open> {
     let session = app.state::<Selection>().replace(Session::Idle);
     let handle = app.clone();
     let hidden = app.run_on_main_thread(move || {
@@ -216,8 +295,8 @@ fn close(app: &AppHandle) -> Vec<Frozen> {
         eprintln!("could not hide the selection: {error}");
     }
     match session {
-        Session::Open(displays) => displays,
-        Session::Idle | Session::Starting => Vec::new(),
+        Session::Open(open) => Some(open),
+        Session::Idle | Session::Starting => None,
     }
 }
 
@@ -237,15 +316,16 @@ fn display_id(screen: &NSScreen) -> Option<u32> {
 }
 
 #[tauri::command]
-pub fn start_selection(app: AppHandle) {
-    start(&app);
+pub fn start_capture(app: AppHandle, tool: Tool) {
+    start(&app, tool);
 }
 
 /// For a page that loaded after the event was sent.
 #[tauri::command]
 pub fn current_selection(window: WebviewWindow, selection: State<Selection>) -> Option<Started> {
-    let frozen = selection.display(display_of(&window)?)?;
-    Some(Started::on(frozen.display))
+    let open = selection.open()?;
+    let frozen = open.display(display_of(&window)?)?;
+    Some(open.on(frozen.display))
 }
 
 /// The frozen picture of this page's display, for the magnifier.
@@ -254,9 +334,10 @@ pub fn frozen_picture(
     window: WebviewWindow,
     selection: State<Selection>,
 ) -> Result<Response, String> {
+    let open = selection.open().ok_or(CLOSED)?;
     let frozen = display_of(&window)
-        .and_then(|id| selection.display(id))
-        .ok_or("The selection is closed.")?;
+        .and_then(|id| open.display(id))
+        .ok_or(CLOSED)?;
     let bytes = frozen
         .picture
         .encode(Format::Bmp, frozen.display.scale)
@@ -269,22 +350,35 @@ pub fn cancel_selection(app: AppHandle) {
     close(&app);
 }
 
-/// `area` is in points, from the top left of the page's display.
-#[tauri::command(async)]
-pub fn capture_area(window: WebviewWindow, area: Rect) -> Result<(), String> {
-    let id = display_of(&window).ok_or("This window has no display.")?;
-    let displays = close(window.app_handle());
+/// Closes the selection and captures `target` on the page's display. With a
+/// `delay` in seconds, it captures what is on screen after the countdown.
+#[tauri::command]
+pub async fn finish_selection(
+    window: WebviewWindow,
+    target: Target,
+    delay: u32,
+) -> Result<(), String> {
+    let app = window.app_handle().clone();
+    let display = display_of(&window).ok_or(CLOSED)?;
+    spawn_blocking(move || finish(&app, display, target, delay))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), CaptureError> {
+    let open = close(app).ok_or(CaptureError::NoDisplay)?;
+    let frozen = open.display(id).ok_or(CaptureError::NoDisplay)?;
+    if delay == 0 {
+        return capture::deliver(&capture::take(app, frozen, target)?);
+    }
+    if !countdown::run(app, frozen.display.frame, delay) {
+        return Ok(());
+    }
+    let displays = screen::freeze()?;
     let frozen = displays
-        .into_iter()
+        .iter()
         .find(|frozen| frozen.display.id == id)
-        .ok_or("The selection is closed.")?;
-    let pixels = area
-        .to_pixels(frozen.display.scale, frozen.picture.size())
-        .ok_or("The area is empty.")?;
-    let png = frozen
-        .picture
-        .crop(pixels)
-        .and_then(|picture| picture.encode(Format::Png, frozen.display.scale))
-        .map_err(|e| e.to_string())?;
-    clipboard::copy_png(&png).map_err(|e| e.to_string())
+        .ok_or(CaptureError::NoDisplay)?;
+    capture::deliver(&capture::take(app, frozen, target)?)
 }

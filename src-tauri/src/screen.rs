@@ -6,12 +6,14 @@ use std::{
 };
 
 use block2::RcBlock;
-use objc2::{rc::Retained, AllocAnyThread};
+use objc2::{rc::Retained, runtime::AnyObject, AllocAnyThread};
 use objc2_core_foundation::CGRect;
 use objc2_core_graphics::{
-    CGEvent, CGImage, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
+    CGDisplayModelNumber, CGDisplaySerialNumber, CGDisplayVendorNumber, CGEvent, CGImage,
+    CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess, CGWindowListCopyWindowInfo,
+    CGWindowListOption,
 };
-use objc2_foundation::{NSArray, NSError};
+use objc2_foundation::{ns_string, NSArray, NSDictionary, NSError, NSNumber, NSString};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCDisplay, SCRunningApplication, SCScreenshotManager, SCShareableContent,
     SCStreamConfiguration,
@@ -23,6 +25,10 @@ use crate::{
 };
 
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// Normal and floating windows, without the Dock, the menu bar, and overlays.
+const WINDOW_LAYERS: std::ops::RangeInclusive<f64> = 0.0..=8.0;
+/// In points. Apps keep tiny windows that a person never sees.
+const MIN_WINDOW: f64 = 40.0;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScreenError {
@@ -30,6 +36,15 @@ pub enum ScreenError {
     System(String),
     #[error("macOS did not answer in time.")]
     Timeout,
+    #[error("The window is closed.")]
+    NoWindow,
+}
+
+/// An open window, in points on the whole desktop.
+#[derive(Clone, Copy, Debug)]
+pub struct Window {
+    pub id: u32,
+    pub frame: Rect,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -83,6 +98,83 @@ pub fn freeze() -> Result<Vec<Frozen>, ScreenError> {
             Ok(Frozen { display, picture })
         })
         .collect()
+}
+
+/// Captures a whole window, also the parts that other windows cover, with
+/// transparent corners and without its shadow. Blocks.
+pub fn capture_window(id: u32) -> Result<Picture, ScreenError> {
+    let content = shareable_content()?;
+    // SAFETY: plain getters on objects that ScreenCaptureKit returned.
+    let window = unsafe { content.windows() }
+        .iter()
+        .find(|window| unsafe { window.windowID() } == id)
+        .ok_or(ScreenError::NoWindow)?;
+    // SAFETY: the arguments have the types that ScreenCaptureKit documents.
+    let answer = unsafe {
+        let filter =
+            SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window);
+        let size = filter.contentRect().size;
+        let scale = f64::from(filter.pointPixelScale());
+        let config = SCStreamConfiguration::new();
+        config.setWidth((size.width * scale).round() as usize);
+        config.setHeight((size.height * scale).round() as usize);
+        config.setShowsCursor(false);
+        config.setIgnoreShadowsSingleWindow(true);
+        capture_image(&filter, &config)
+    };
+    receive(&answer)
+}
+
+/// The windows of other apps from front to back.
+pub fn windows() -> Vec<Window> {
+    let options =
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+    let Some(list) = CGWindowListCopyWindowInfo(options, 0) else {
+        return Vec::new();
+    };
+    // SAFETY: CoreGraphics documents an array of dictionaries with string keys.
+    let list: &NSArray<NSDictionary<NSString, AnyObject>> = unsafe { &*(&raw const *list).cast() };
+    let own = f64::from(std::process::id());
+    list.iter()
+        .filter(|info| number(info, ns_string!("kCGWindowOwnerPID")) != Some(own))
+        .filter(|info| {
+            number(info, ns_string!("kCGWindowLayer"))
+                .is_some_and(|layer| WINDOW_LAYERS.contains(&layer))
+        })
+        .filter(|info| number(info, ns_string!("kCGWindowAlpha")).is_some_and(|alpha| alpha > 0.0))
+        .filter_map(|info| describe_window(&info))
+        .filter(|window| window.frame.width >= MIN_WINDOW && window.frame.height >= MIN_WINDOW)
+        .collect()
+}
+
+fn describe_window(info: &NSDictionary<NSString, AnyObject>) -> Option<Window> {
+    let bounds = info.objectForKey(ns_string!("kCGWindowBounds"))?;
+    // SAFETY: CoreGraphics documents a dictionary with string keys here.
+    let bounds: &NSDictionary<NSString, AnyObject> = unsafe { &*(&raw const *bounds).cast() };
+    Some(Window {
+        id: number(info, ns_string!("kCGWindowNumber"))? as u32,
+        frame: Rect {
+            x: number(bounds, ns_string!("X"))?,
+            y: number(bounds, ns_string!("Y"))?,
+            width: number(bounds, ns_string!("Width"))?,
+            height: number(bounds, ns_string!("Height"))?,
+        },
+    })
+}
+
+fn number(info: &NSDictionary<NSString, AnyObject>, key: &NSString) -> Option<f64> {
+    Some(info.objectForKey(key)?.downcast_ref::<NSNumber>()?.as_f64())
+}
+
+/// Names the hardware of a display. The number that macOS gives a display can
+/// change when it is connected again.
+pub fn hardware(display: u32) -> String {
+    format!(
+        "{}-{}-{}",
+        CGDisplayVendorNumber(display),
+        CGDisplayModelNumber(display),
+        CGDisplaySerialNumber(display)
+    )
 }
 
 type Answer<T> = Receiver<Result<T, String>>;

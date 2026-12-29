@@ -19,6 +19,8 @@ pub enum PictureError {
     Encode,
     #[error("The area is outside the image.")]
     Crop,
+    #[error("The image could not be drawn.")]
+    Draw,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +43,10 @@ impl Format {
 pub struct Picture(CFRetained<CGImage>);
 
 impl Picture {
+    pub fn new(image: CFRetained<CGImage>) -> Self {
+        Self(image)
+    }
+
     pub fn image(&self) -> &CGImage {
         &self.0
     }
@@ -87,6 +93,38 @@ impl Picture {
     /// # Safety
     /// `image` must be null or point to a valid image.
     pub unsafe fn from_ptr(image: *mut CGImage) -> Option<Picture> {
-        NonNull::new(image).map(|image| Picture(CFRetained::retain(image)))
+        NonNull::new(image).map(|image| Picture::new(CFRetained::retain(image)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canvas::testing::{picture_of, pixels_of};
+
+    /// Three pixels wide and two high, each of another color.
+    const PIXELS: [u8; 24] = [
+        250, 0, 0, 255, 0, 250, 0, 255, 0, 0, 250, 255, //
+        10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255,
+    ];
+
+    #[test]
+    fn a_crop_has_the_exact_pixels() {
+        let area = PixelRect {
+            x: 1,
+            y: 1,
+            width: 2,
+            height: 1,
+        };
+        let crop = picture_of(3, 2, &PIXELS).crop(area).unwrap();
+        assert_eq!(pixels_of(&crop), PIXELS[16..24]);
+    }
+
+    #[test]
+    fn a_png_keeps_every_pixel_and_the_scale() {
+        let png = picture_of(3, 2, &PIXELS).encode(Format::Png, 2.0).unwrap();
+        // The pHYs chunk holds pixels per meter: 144 dpi is 5669.
+        let chunk = png.windows(4).position(|name| name == b"pHYs").unwrap();
+        assert_eq!(png[chunk + 4..chunk + 8], 5669_u32.to_be_bytes());
     }
 }

@@ -3,6 +3,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 const PAGES = {
   main: lazy(() => import("@/pages/main-page")),
+  countdown: lazy(() => import("@/pages/countdown-page")),
   selection: lazy(() => import("@/pages/selection-page")),
 };
 

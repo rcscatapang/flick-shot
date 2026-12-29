@@ -4,34 +4,51 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
-    AppHandle,
+    AppHandle, Wry,
 };
 
-use crate::{selection, windows};
+use crate::{
+    selection::{self, Tool},
+    windows,
+};
+
+const CAPTURES: [(&str, &str, Tool); 5] = [
+    ("capture-all", "All Capture Modes…", Tool::All),
+    ("capture-area", "Capture Area", Tool::Area),
+    ("capture-window", "Capture Window", Tool::Window),
+    ("capture-fullscreen", "Capture Fullscreen", Tool::Fullscreen),
+    ("capture-last-area", "Capture Last Area", Tool::LastArea),
+];
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let menu = Menu::with_items(
-        app,
-        &[
-            &MenuItem::with_id(app, "capture-area", "Capture Area", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "open", "Open Flick", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "quit", "Quit Flick", true, None::<&str>)?,
-        ],
-    )?;
+    let item = |id, text| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let menu = Menu::new(app)?;
+    for (id, text, _) in CAPTURES {
+        menu.append(&item(id, text)?)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&item("open", "Open Flick")?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&item("quit", "Quit Flick")?)?;
 
     TrayIconBuilder::with_id("main-tray")
         .tooltip("Flick")
         // A template icon is drawn in one color to match the menu bar.
         .icon_templated(Image::from_bytes(include_bytes!("../icons/tray@2x.png"))?)
         .menu(&menu)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "capture-area" => selection::start(app),
-            "open" => windows::show_main(app),
-            "quit" => app.exit(0),
-            _ => {}
-        })
+        .on_menu_event(|app, event| on_menu_event(app, event.id.as_ref()))
         .build(app)?;
     Ok(())
+}
+
+fn on_menu_event(app: &AppHandle<Wry>, id: &str) {
+    if let Some((_, _, tool)) = CAPTURES.iter().find(|(capture, _, _)| *capture == id) {
+        selection::start(app, *tool);
+        return;
+    }
+    match id {
+        "open" => windows::show_main(app),
+        "quit" => app.exit(0),
+        _ => {}
+    }
 }

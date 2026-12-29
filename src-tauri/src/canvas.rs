@@ -1,0 +1,132 @@
+//! A bitmap to draw pictures on. Positions count from the top left, in pixels.
+
+use std::ptr;
+
+use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGBitmapContextCreateImage, CGColor, CGColorSpace, CGContext, CGImage,
+    CGImageAlphaInfo, CGInterpolationQuality,
+};
+
+use crate::picture::{Picture, PictureError};
+
+pub struct Canvas {
+    context: CFRetained<CGContext>,
+    height: usize,
+}
+
+/// A soft shadow below what is drawn, in pixels.
+#[derive(Clone, Copy)]
+pub struct Shadow {
+    pub drop: f64,
+    pub blur: f64,
+    pub opacity: f64,
+}
+
+impl Canvas {
+    /// An empty canvas with the color profile of `like`, so that pictures from
+    /// the same display keep their exact values.
+    pub fn new(width: usize, height: usize, like: &Picture) -> Result<Canvas, PictureError> {
+        let space = CGImage::color_space(Some(like.image()))
+            .or_else(CGColorSpace::new_device_rgb)
+            .ok_or(PictureError::Draw)?;
+        Self::with_space(width, height, &space)
+    }
+
+    fn with_space(
+        width: usize,
+        height: usize,
+        space: &CGColorSpace,
+    ) -> Result<Canvas, PictureError> {
+        // SAFETY: a null pointer makes CoreGraphics allocate the memory itself.
+        let context = unsafe {
+            CGBitmapContextCreate(
+                ptr::null_mut(),
+                width,
+                height,
+                8,
+                0,
+                Some(space),
+                CGImageAlphaInfo::PremultipliedLast.0,
+            )
+        };
+        let context = context.ok_or(PictureError::Draw)?;
+        CGContext::set_interpolation_quality(Some(&context), CGInterpolationQuality::High);
+        Ok(Canvas { context, height })
+    }
+
+    pub fn draw(&self, picture: &Picture, x: usize, y: usize) {
+        let (width, height) = picture.size();
+        self.draw_scaled(picture, x, y, width, height);
+    }
+
+    pub fn draw_scaled(&self, picture: &Picture, x: usize, y: usize, width: usize, height: usize) {
+        CGContext::draw_image(
+            Some(&self.context),
+            self.rect(x, y, width, height),
+            Some(picture.image()),
+        );
+    }
+
+    pub fn set_shadow(&self, shadow: Shadow) {
+        CGContext::set_shadow_with_color(
+            Some(&self.context),
+            CGSize::new(0.0, -shadow.drop),
+            shadow.blur,
+            Some(&CGColor::new_srgb(0.0, 0.0, 0.0, shadow.opacity)),
+        );
+    }
+
+    /// CoreGraphics counts from the bottom left.
+    fn rect(&self, x: usize, y: usize, width: usize, height: usize) -> CGRect {
+        let bottom = self.height as f64 - (y + height) as f64;
+        CGRect::new(
+            CGPoint::new(x as f64, bottom),
+            CGSize::new(width as f64, height as f64),
+        )
+    }
+
+    pub fn into_picture(self) -> Result<Picture, PictureError> {
+        CGBitmapContextCreateImage(Some(&self.context))
+            .map(Picture::new)
+            .ok_or(PictureError::Draw)
+    }
+}
+
+#[cfg(test)]
+pub mod testing {
+    use objc2_core_graphics::kCGColorSpaceSRGB;
+
+    use std::slice;
+
+    use objc2_core_graphics::{CGBitmapContextGetBytesPerRow, CGBitmapContextGetData};
+
+    use super::*;
+
+    /// A picture with these red, green, blue, and alpha values.
+    pub fn picture_of(width: usize, height: usize, pixels: &[u8]) -> Picture {
+        assert_eq!(pixels.len(), width * height * 4);
+        // SAFETY: the name is a constant of CoreGraphics.
+        let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB })).unwrap();
+        let canvas = Canvas::with_space(width, height, &space).unwrap();
+        let stride = CGBitmapContextGetBytesPerRow(Some(&canvas.context));
+        let data = CGBitmapContextGetData(Some(&canvas.context)).cast::<u8>();
+        for (index, row) in pixels.chunks(width * 4).enumerate() {
+            // SAFETY: each row fits in the context's `stride * height` bytes.
+            unsafe { ptr::copy_nonoverlapping(row.as_ptr(), data.add(index * stride), row.len()) };
+        }
+        canvas.into_picture().unwrap()
+    }
+
+    pub fn pixels_of(picture: &Picture) -> Vec<u8> {
+        let (width, height) = picture.size();
+        let canvas = Canvas::new(width, height, picture).unwrap();
+        canvas.draw(picture, 0, 0);
+        let stride = CGBitmapContextGetBytesPerRow(Some(&canvas.context));
+        let data = CGBitmapContextGetData(Some(&canvas.context)).cast::<u8>();
+        // SAFETY: the context owns `stride * height` bytes while it lives.
+        let bytes = unsafe { slice::from_raw_parts(data, stride * height) };
+        let rows = bytes.chunks_exact(stride);
+        rows.flat_map(|row| &row[..width * 4]).copied().collect()
+    }
+}
