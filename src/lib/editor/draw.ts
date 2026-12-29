@@ -332,7 +332,7 @@ export function drawOverlay(
   return toPng(context);
 }
 
-export async function toPng({ canvas }: Context): Promise<Blob> {
+async function toPng({ canvas }: Context): Promise<Blob> {
   const png = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, "image/png"),
   );

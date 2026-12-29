@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// What the editor changed. The page draws the annotations itself and sends
-/// them as one transparent picture, the overlay.
+/// them as one transparent picture, the overlay, if there are any.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Edit {
@@ -42,7 +42,7 @@ pub struct Frame {
 pub fn render(
     original: &Picture,
     edit: &Edit,
-    overlay: &Picture,
+    overlay: Option<&Picture>,
     backdrop: Option<&Picture>,
 ) -> Result<Picture, PictureError> {
     let PixelRect {
@@ -51,7 +51,7 @@ pub fn render(
         width,
         height,
     } = edit.crop;
-    if overlay.size() != (width, height) {
+    if overlay.is_some_and(|overlay| overlay.size() != (width, height)) {
         return Err(PictureError::Draw);
     }
     let canvas = Canvas::new(width, height, original)?;
@@ -59,7 +59,9 @@ pub fn render(
     for area in &edit.redacted {
         canvas.fill(*area, 0.0);
     }
-    canvas.draw(overlay, 0, 0);
+    if let Some(overlay) = overlay {
+        canvas.draw(overlay, 0, 0);
+    }
     let mut picture = canvas.into_picture()?;
     if let (Some(frame), Some(backdrop)) = (edit.frame, backdrop) {
         let (width, height) = backdrop.size();
@@ -123,8 +125,10 @@ mod tests {
 
     #[test]
     fn untouched_pixels_match_the_original() {
-        let result = render(&original(), &whole(3, 2), &clear(3, 2), None).unwrap();
-        assert_eq!(pixels_of(&result), pixels_of(&original()));
+        for overlay in [Some(&clear(3, 2)), None] {
+            let result = render(&original(), &whole(3, 2), overlay, None).unwrap();
+            assert_eq!(pixels_of(&result), pixels_of(&original()));
+        }
     }
 
     #[test]
@@ -144,7 +148,7 @@ mod tests {
                 flipped,
                 ..whole(width, height)
             };
-            let result = render(&original(), &edit, &clear(width, height), None).unwrap();
+            let result = render(&original(), &edit, Some(&clear(width, height)), None).unwrap();
             assert_eq!(numbers(&result), expected, "{turns} turns, {flipped}");
         }
     }
@@ -161,7 +165,7 @@ mod tests {
             },
             ..whole(2, 3)
         };
-        let result = render(&original(), &edit, &clear(1, 2), None).unwrap();
+        let result = render(&original(), &edit, Some(&clear(1, 2)), None).unwrap();
         assert_eq!(numbers(&result), [2, 3]);
     }
 
@@ -177,7 +181,7 @@ mod tests {
             ..whole(3, 2)
         };
         // Even an overlay that draws nothing there leaves only black.
-        let result = render(&original(), &edit, &clear(3, 2), None).unwrap();
+        let result = render(&original(), &edit, Some(&clear(3, 2)), None).unwrap();
         assert_eq!(numbers(&result), [1, 0, 0, 4, 5, 6]);
     }
 
@@ -189,7 +193,12 @@ mod tests {
         };
         let backdrop = picture_of(5, 4, &[90, 0, 0, 255].repeat(20));
         let render = |radius| {
-            let result = render(&original(), &edit(radius), &clear(3, 2), Some(&backdrop));
+            let result = render(
+                &original(),
+                &edit(radius),
+                Some(&clear(3, 2)),
+                Some(&backdrop),
+            );
             numbers(&result.unwrap())
         };
         #[rustfmt::skip]
@@ -206,7 +215,7 @@ mod tests {
 
     #[test]
     fn an_overlay_of_another_size_is_refused() {
-        assert!(render(&original(), &whole(3, 2), &clear(2, 2), None).is_err());
+        assert!(render(&original(), &whole(3, 2), Some(&clear(2, 2)), None).is_err());
     }
 
     #[test]
@@ -215,7 +224,7 @@ mod tests {
             output_scale: 2.0,
             ..whole(3, 2)
         };
-        let result = render(&original(), &edit, &clear(3, 2), None).unwrap();
+        let result = render(&original(), &edit, Some(&clear(3, 2)), None).unwrap();
         assert_eq!(result.size(), (6, 4));
     }
 }

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { balancedArea, DEFAULT_BACKGROUND, frameOf } from "./background.ts";
+import {
+  balancedArea,
+  DEFAULT_BACKGROUND,
+  frameOf,
+  isTooLarge,
+} from "./background.ts";
 
 /** White pixels, with black ones from `left`, `top` up to `right`, `bottom`. */
 function imageWith(
@@ -45,6 +50,13 @@ test("corners are never rounder than half of a side", () => {
   const background = { ...DEFAULT_BACKGROUND, radius: 40 };
   assert.equal(frameOf({ width: 300, height: 30 }, background, 2).radius, 15);
   assert.equal(frameOf({ width: 300, height: 200 }, background, 2).radius, 80);
+});
+
+test("a ratio that a long capture cannot have is too large", () => {
+  const long = { width: 1200, height: 30_000 };
+  const wide = { ...DEFAULT_BACKGROUND, ratio: 16 / 9 };
+  assert.equal(isTooLarge(frameOf(long, wide, 2)), true);
+  assert.equal(isTooLarge(frameOf(long, DEFAULT_BACKGROUND, 2)), false);
 });
 
 test("an image of one color stays whole", () => {

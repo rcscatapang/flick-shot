@@ -12,8 +12,8 @@ import { drawBackdrop } from "@/lib/editor/draw-background";
 
 /**
  * Writes the edited picture, which copy, save, drag, and pins then use. The body
- * is the length of the header in four bytes, the header, the overlay, and the
- * backdrop if there is one.
+ * is the length of the header in four bytes, the header, the overlay as PNG if
+ * there are annotations, and the pixels of the backdrop if there is one.
  */
 export async function saveEdit(
   id: number,
@@ -22,13 +22,19 @@ export async function saveEdit(
   scale: number,
 ) {
   const visible = visibleArea(document);
-  const overlay = await drawOverlay(document, image, scale);
   const frame = frameOf(visible, document.background, scale);
+  const backdrop =
+    document.background && drawBackdrop(document, image, scale).data;
+  const overlay =
+    document.annotations.length > 0
+      ? await drawOverlay(document, image, scale)
+      : new Blob();
   const header = JSON.stringify({
     id,
     document: JSON.stringify(document),
     hasRedactions: hasRedactions(document),
     overlayLength: overlay.size,
+    backdrop: backdrop && { width: frame.width, height: frame.height },
     edit: {
       turns: document.orientation.turns,
       flipped: document.orientation.flipped,
@@ -43,11 +49,13 @@ export async function saveEdit(
     },
   });
   const text = new TextEncoder().encode(header);
-  const length = new DataView(new ArrayBuffer(4));
-  length.setUint32(0, text.length, true);
-  const parts: BlobPart[] = [length, text, overlay];
-  if (document.background)
-    parts.push(await drawBackdrop(document, image, scale));
-  const body = await new Blob(parts).arrayBuffer();
-  await invoke("save_edit", new Uint8Array(body));
+  const picturesAt = 4 + text.length;
+  const body = new Uint8Array(
+    picturesAt + overlay.size + (backdrop?.length ?? 0),
+  );
+  new DataView(body.buffer).setUint32(0, text.length, true);
+  body.set(text, 4);
+  body.set(new Uint8Array(await overlay.arrayBuffer()), picturesAt);
+  if (backdrop) body.set(backdrop, picturesAt + overlay.size);
+  await invoke("save_edit", body);
 }

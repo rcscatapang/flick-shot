@@ -12,6 +12,7 @@ use tauri::{
 };
 
 use crate::{
+    canvas::Canvas,
     export::{self, Edit},
     history,
     library::{self, Library, Record},
@@ -43,12 +44,17 @@ struct Header {
     document: String,
     /// The document covers something, also outside of the crop.
     has_redactions: bool,
+    /// 0 if there are no annotations.
     overlay_length: usize,
+    /// `None` without a frame.
+    backdrop: Option<Size>,
     edit: Edit,
 }
 
-fn library(app: &AppHandle) -> Result<Library<'_>, String> {
-    library::of(app).map_err(|e| e.to_string())
+#[derive(Clone, Copy, Deserialize)]
+struct Size {
+    width: usize,
+    height: usize,
 }
 
 /// Opens the editor for a capture, or shows the one that is open.
@@ -94,22 +100,23 @@ fn open(app: &AppHandle, record: &Record) -> tauri::Result<()> {
 
 #[tauri::command(async)]
 pub fn load_edit(app: AppHandle, id: i64) -> Result<Opened, String> {
-    let library = library(&app)?;
-    Ok(Opened {
-        record: library.find(id).map_err(|e| e.to_string())?,
-        document: library.document(id).map_err(|e| e.to_string())?,
+    library::with(&app, |library| {
+        Ok(Opened {
+            record: library.find(id)?,
+            document: library.document(id)?,
+        })
     })
 }
 
 /// The bytes of the PNG that the editor starts from.
 #[tauri::command(async)]
 pub fn original_picture(app: AppHandle, id: i64) -> Result<Response, String> {
-    let png = library(&app)?.original_png(id).map_err(|e| e.to_string())?;
-    Ok(Response::new(png))
+    library::with(&app, |library| library.original_png(id)).map(Response::new)
 }
 
 /// The body is the length of the header in four bytes, the header as JSON, the
-/// overlay as PNG, and the backdrop as PNG if the edit has a frame.
+/// overlay as PNG, and the pixels of the backdrop if the edit has a frame. The
+/// page cannot do anything else while it makes a PNG, and a backdrop is large.
 #[tauri::command(async)]
 pub fn save_edit(app: AppHandle, request: Request) -> Result<Record, String> {
     let InvokeBody::Raw(body) = request.body() else {
@@ -117,11 +124,10 @@ pub fn save_edit(app: AppHandle, request: Request) -> Result<Record, String> {
     };
     let (header, pictures) = split(body).ok_or("The edit is not complete.")?;
     let header: Header = serde_json::from_slice(header).map_err(|e| e.to_string())?;
-    let library = library(&app)?;
     let (overlay, backdrop) = pictures
         .split_at_checked(header.overlay_length)
         .ok_or("The edit is not complete.")?;
-    let record = store(&library, &header, overlay, backdrop).map_err(|e| e.to_string())?;
+    let record = library::with(&app, |library| store(library, &header, overlay, backdrop))?;
     thumbnails::update(&app, &record);
     pins::update(&app, &record);
     history::changed(&app);
@@ -140,13 +146,30 @@ fn store(
     backdrop: &[u8],
 ) -> Result<Record, library::LibraryError> {
     let original = Picture::decode(&library.original_png(header.id)?)?;
-    let overlay = Picture::decode(overlay)?;
-    let backdrop = match header.edit.frame {
-        Some(_) => Some(Picture::decode(backdrop)?),
+    let overlay = match overlay {
+        [] => None,
+        png => Some(Picture::decode(png)?),
+    };
+    let backdrop = match header.backdrop {
+        Some(size) => Some(picture_of(size, backdrop)?),
         None => None,
     };
-    let picture = export::render(&original, &header.edit, &overlay, backdrop.as_ref())?;
+    let picture = export::render(&original, &header.edit, overlay.as_ref(), backdrop.as_ref())?;
     library.save_edit(header.id, &header.document, &picture, header.has_redactions)
+}
+
+/// `pixels` are the red, green, blue, and alpha values that a page reads from a
+/// canvas. They have to be opaque, because CoreGraphics expects colors that are
+/// multiplied by their alpha.
+fn picture_of(size: Size, pixels: &[u8]) -> Result<Picture, PictureError> {
+    let Size { width, height } = size;
+    let length = width.checked_mul(height).and_then(|n| n.checked_mul(4));
+    if pixels.is_empty() || length != Some(pixels.len()) {
+        return Err(PictureError::Draw);
+    }
+    let mut canvas = Canvas::srgb(width, height)?;
+    canvas.set_pixels(pixels);
+    canvas.into_picture()
 }
 
 /// The picture behind the windows, or the file at `path`, as a JPEG that is not
@@ -166,9 +189,7 @@ pub async fn background_image(app: AppHandle, path: Option<PathBuf>) -> Result<R
 
 fn shrink(image: &[u8]) -> Result<Vec<u8>, PictureError> {
     let format = Format::Jpeg { quality: 0.9 };
-    Picture::decode(image)?
-        .fit(LARGEST_BACKGROUND)?
-        .encode(format, 1.0)
+    Picture::decode_small(image, LARGEST_BACKGROUND)?.encode(format, 1.0)
 }
 
 /// AppKit answers only on the main thread.
@@ -220,6 +241,7 @@ fn hex(color: &NSColor) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::canvas::testing::pixels_of;
 
     #[test]
     fn a_body_that_ends_early_is_refused() {
@@ -229,6 +251,17 @@ mod tests {
         );
         assert_eq!(split(&[3, 0, 0, 0, b'{', b'}']), None);
         assert_eq!(split(&[3, 0]), None);
+    }
+
+    #[test]
+    fn a_backdrop_needs_exactly_its_pixels() {
+        let size = |width, height| Size { width, height };
+        let pixels = [10, 20, 30, 255, 40, 50, 60, 255];
+        let picture = picture_of(size(2, 1), &pixels).unwrap();
+        assert_eq!(pixels_of(&picture), pixels);
+        for wrong in [size(1, 1), size(2, 2), size(0, 0), size(usize::MAX, 2)] {
+            assert!(picture_of(wrong, &pixels).is_err());
+        }
     }
 
     #[test]

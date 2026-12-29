@@ -5,12 +5,13 @@ import {
   DESKTOP,
   frameOf,
   GRADIENTS,
+  isTooLarge,
   type Background,
   type Fill,
   type Preset,
 } from "@/lib/editor/background";
 import { visibleArea, type Document } from "@/lib/editor/document";
-import { createCanvas, drawTurned, toPng } from "@/lib/editor/draw";
+import { createCanvas, drawTurned } from "@/lib/editor/draw";
 import { loadedImage, loadImage, readAsDataUrl } from "@/lib/editor/images";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -109,17 +110,24 @@ function drawCover(
   );
 }
 
-/** The background and shadow at the full size of the export, as PNG. */
+/**
+ * The pixels of the background and the shadow, at the full size of the export.
+ * Making a PNG of them would stop the page for up to a second.
+ */
 export function drawBackdrop(
   document: Document,
   image: HTMLImageElement,
   scale: number,
-): Promise<Blob> {
-  const context = createCanvas(
-    frameOf(visibleArea(document), document.background, scale),
-  );
+): ImageData {
+  const frame = frameOf(visibleArea(document), document.background, scale);
+  if (isTooLarge(frame)) {
+    throw new Error(
+      "The background is too large for this capture. Choose another ratio or less padding.",
+    );
+  }
+  const context = createCanvas(frame);
   drawBackground(context, document, image, scale);
-  return toPng(context);
+  return context.getImageData(0, 0, frame.width, frame.height);
 }
 
 /** The crop that evens out the space around the content of the whole image. */

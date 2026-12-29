@@ -32,6 +32,8 @@ export interface Preset {
 export const DESKTOP = "desktop";
 export const MAX_PADDING = 200;
 export const MAX_RADIUS = 48;
+/** WebKit draws nothing on a canvas with more pixels. */
+export const MAX_PIXELS = 268_435_456;
 export const RATIOS = {
   "1:1": 1,
   "4:3": 4 / 3,
@@ -110,6 +112,10 @@ export function frameOf(
     image,
     radius: Math.min(background.radius * scale, most),
   };
+}
+
+export function isTooLarge({ width, height }: Size): boolean {
+  return width * height > MAX_PIXELS;
 }
 
 /** How different a color can be and still count as the same, out of 255. */

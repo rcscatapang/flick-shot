@@ -3,13 +3,15 @@
 use std::ptr::NonNull;
 
 use objc2_core_foundation::{
-    CFData, CFDictionary, CFMutableData, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect,
-    CGSize,
+    CFBoolean, CFData, CFDictionary, CFMutableData, CFNumber, CFRetained, CFString, CFType,
+    CGPoint, CGRect, CGSize,
 };
 use objc2_core_graphics::CGImage;
 use objc2_image_io::{
     kCGImageDestinationLossyCompressionQuality, kCGImagePropertyDPIHeight,
-    kCGImagePropertyDPIWidth, CGImageDestination, CGImageSource,
+    kCGImagePropertyDPIWidth, kCGImageSourceCreateThumbnailFromImageAlways,
+    kCGImageSourceCreateThumbnailWithTransform, kCGImageSourceThumbnailMaxPixelSize,
+    CGImageDestination, CGImageSource,
 };
 
 use crate::{canvas::Canvas, geometry::PixelRect};
@@ -173,6 +175,30 @@ impl Picture {
         Ok(picture)
     }
 
+    /// Reads an image that is at most `size` pixels wide and high. A photo is
+    /// turned the way that its camera noted.
+    pub fn decode_small(bytes: &[u8], size: usize) -> Result<Picture, PictureError> {
+        let data = CFData::from_bytes(bytes);
+        let yes = CFBoolean::new(true);
+        let size = CFNumber::new_i64(size as i64);
+        // SAFETY: the keys are constants of ImageIO, and each value has the type
+        // that it documents.
+        unsafe {
+            let options = CFDictionary::<CFString, CFType>::from_slices(
+                &[
+                    kCGImageSourceCreateThumbnailFromImageAlways,
+                    kCGImageSourceCreateThumbnailWithTransform,
+                    kCGImageSourceThumbnailMaxPixelSize,
+                ],
+                &[yes, yes, &size],
+            );
+            CGImageSource::with_data(&data, None)
+                .and_then(|source| source.thumbnail_at_index(0, Some(options.as_opaque())))
+        }
+        .map(Picture)
+        .ok_or(PictureError::Decode)
+    }
+
     /// A copy that is at most `size` pixels wide and high.
     pub fn fit(&self, size: usize) -> Result<Picture, PictureError> {
         let (width, height) = self.size();
@@ -229,6 +255,21 @@ mod tests {
         let wide = picture_of(100, 1, &[9; 400]);
         assert_eq!(wide.fit(50).unwrap().size(), (50, 1));
         assert_eq!(wide.fit(200).unwrap().size(), (100, 1));
+    }
+
+    #[test]
+    fn a_photo_is_turned_the_way_its_camera_noted() {
+        /// An Exif block with one entry: the orientation is 6, a quarter turn.
+        const TURNED: &[u8] = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\
+            \0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+
+        let mut photo = picture_of(4, 2, &[200; 32])
+            .encode(Format::Jpeg { quality: 1.0 }, 1.0)
+            .unwrap();
+        assert_eq!(Picture::decode_small(&photo, 100).unwrap().size(), (4, 2));
+        photo.splice(2..2, TURNED.iter().copied());
+        assert_eq!(Picture::decode_small(&photo, 100).unwrap().size(), (2, 4));
+        assert_eq!(Picture::decode_small(&photo, 2).unwrap().size(), (1, 2));
     }
 
     #[test]
