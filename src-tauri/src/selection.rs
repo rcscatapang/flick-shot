@@ -5,12 +5,15 @@
 
 use std::{
     error::Error,
+    ptr::NonNull,
     sync::{Mutex, PoisonError},
     time::Instant,
 };
 
+use block2::RcBlock;
 use objc2::MainThreadMarker;
-use objc2_app_kit::NSScreen;
+use objc2_app_kit::{NSApplicationDidChangeScreenParametersNotification, NSScreen};
+use objc2_foundation::{NSNotification, NSNotificationCenter};
 use serde::{Deserialize, Serialize};
 use tauri::{
     async_runtime::spawn_blocking, ipc::Response, AppHandle, Emitter, Manager, State, WebviewWindow,
@@ -146,6 +149,26 @@ pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Creates the panel of a display when it is connected, for the same reason.
+pub fn follow_displays(app: &AppHandle) {
+    let app = app.clone();
+    let changed = RcBlock::new(move |_: NonNull<NSNotification>| {
+        if let Err(error) = prepare(&app) {
+            eprintln!("could not prepare a new display: {error}");
+        }
+    });
+    // SAFETY: AppKit sends this on the main thread, and without a queue the block
+    // runs there too. The center keeps the block as long as the app runs.
+    unsafe {
+        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSApplicationDidChangeScreenParametersNotification),
+            None,
+            None,
+            &changed,
+        );
+    }
+}
+
 /// Starts a capture. A second call while the selection is open closes it, so
 /// that the shortcut always gets a person out. It also ends a scrolling capture.
 pub fn start(app: &AppHandle, tool: Tool) {
@@ -191,12 +214,9 @@ fn freeze_and_continue(
             .find(|frozen| screen::pointer().on(frozen.display.frame).is_some())
             .map(|frozen| (frozen, Target::Fullscreen)),
         // Falls back to a selection if the display is gone.
-        Tool::LastArea => last_area.as_ref().and_then(|last| {
-            let frozen = displays
-                .iter()
-                .find(|frozen| screen::hardware(frozen.display.id) == last.display)?;
-            Some((frozen, Target::Area { area: last.area }))
-        }),
+        Tool::LastArea => last_area
+            .as_ref()
+            .and_then(|last| Some((display_of_area(&displays, last)?, last.target()))),
         Tool::Area | Tool::Window | Tool::Text | Tool::Scrolling | Tool::All => None,
     };
     if let Some((frozen, target)) = direct {
@@ -231,6 +251,12 @@ fn freeze_and_continue(
         }
     })?;
     Ok(())
+}
+
+fn display_of_area<'a>(displays: &'a [Frozen], last: &LastArea) -> Option<&'a Frozen> {
+    displays
+        .iter()
+        .find(|frozen| screen::hardware(frozen.display.id) == last.display)
 }
 
 fn show(app: &AppHandle, open: &Open) -> tauri::Result<()> {
@@ -287,11 +313,6 @@ fn display_of(window: &WebviewWindow) -> Option<u32> {
     window.label().strip_prefix(LABEL)?.parse().ok()
 }
 
-#[tauri::command]
-pub fn start_capture(app: AppHandle, tool: Tool) {
-    start(&app, tool);
-}
-
 /// For a page that loaded after the event was sent.
 #[tauri::command]
 pub fn current_selection(window: WebviewWindow, selection: State<Selection>) -> Option<Started> {
@@ -345,7 +366,10 @@ fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), Ca
     let open = close(app).ok_or(CaptureError::NoDisplay)?;
     let frozen = open.display(id).ok_or(CaptureError::NoDisplay)?;
     if let (Tool::Scrolling, Target::Area { area }) = (open.tool, target) {
-        return scrolling::run(app, frozen.display, area);
+        let display = frozen.display;
+        // The frozen pictures are large, and scrolling can take minutes.
+        drop(open);
+        return scrolling::run(app, display, area);
     }
     if let (Tool::Text, Target::Area { area }) = (open.tool, target) {
         let picture = &frozen.picture;

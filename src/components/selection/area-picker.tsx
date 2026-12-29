@@ -24,7 +24,9 @@ interface Props {
 export function AreaPicker({ scale, pointer: first, ratio, onPick }: Props) {
   const [pointer, setPointer] = useState(first);
   const [start, setStart] = useState<Point | null>(null);
-  const picture = useFrozenPicture();
+  // Each display has its own page, and only one of them needs its picture.
+  const [entered, setEntered] = useState(first !== null);
+  const picture = useFrozenPicture(entered);
   const area =
     start && pointer && areaBetween(start, pointer, displaySize(), ratio);
 
@@ -41,8 +43,8 @@ export function AreaPicker({ scale, pointer: first, ratio, onPick }: Props) {
 
   return (
     <div
-      data-picker
       className="absolute inset-0 cursor-crosshair"
+      onPointerEnter={() => setEntered(true)}
       onPointerDown={begin}
       onPointerMove={(event) =>
         setPointer({ x: event.clientX, y: event.clientY })

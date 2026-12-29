@@ -84,6 +84,12 @@ pub struct LastArea {
     pub area: Rect,
 }
 
+impl LastArea {
+    pub fn target(&self) -> Target {
+        Target::Area { area: self.area }
+    }
+}
+
 pub fn last_area(app: &AppHandle) -> Option<LastArea> {
     app.state::<Store>()
         .recall(LAST_AREA)

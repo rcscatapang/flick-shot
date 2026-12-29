@@ -66,7 +66,6 @@ pub fn run() {
             scrolling::scroll_automatically,
             scrolling::current_scrolling,
             scrolling::scrolling_preview,
-            selection::start_capture,
             selection::current_selection,
             selection::frozen_picture,
             selection::cancel_selection,
@@ -114,6 +113,7 @@ pub fn run() {
             settings::load(app.handle())?;
             tray::create(app.handle())?;
             selection::prepare(app.handle())?;
+            selection::follow_displays(app.handle());
             quit::listen(app.handle());
             countdown::prepare(app.handle())?;
             thumbnails::prepare(app.handle())?;
