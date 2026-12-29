@@ -17,6 +17,12 @@ export interface CaptureRecord {
   redacted: boolean;
 }
 
+export const MODE_NAMES: Record<Mode, string> = {
+  area: "Area",
+  window: "Window",
+  fullscreen: "Fullscreen",
+};
+
 export type Card =
   | { kind: "capture"; key: number; record: CaptureRecord }
   | { kind: "notice"; key: number; text: string };

@@ -18,6 +18,9 @@ export interface Settings {
   thumbnailSize: ThumbnailSize;
   /** `null` keeps a thumbnail until it is closed. */
   thumbnailSeconds: number | null;
+  keepHistory: boolean;
+  /** `null` keeps captures until they are deleted by hand. */
+  historyDays: number | null;
   presets: Preset[];
   /** Which captures go on a background by themselves. */
   autoBackground: "never" | "windows" | "all";

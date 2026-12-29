@@ -10,7 +10,8 @@ use crate::{
     clipboard,
     clipboard::ClipboardError,
     geometry::Rect,
-    library::{self, LibraryError, Mode},
+    history,
+    library::{self, Entry, LibraryError, Mode},
     output::{self, OutputError},
     picture::{Picture, PictureError},
     presets,
@@ -147,7 +148,12 @@ fn add_shadow(window: &Picture, scale: f64) -> Result<Picture, PictureError> {
 pub fn deliver(app: &AppHandle, capture: &Capture, display: u32) -> Result<(), CaptureError> {
     let settings = settings::current(app);
     let library = library::of(app)?;
-    let mut record = library.add(capture, now())?;
+    let entry = Entry {
+        taken_at: now(),
+        added_at: now(),
+        kept: settings.keep_history,
+    };
+    let mut record = library.add(capture, entry)?;
     let name = output::file_name(record.taken_at);
     let mut picture = capture.picture.clone();
     if let Some(preset) = settings.preset_for(capture.mode) {
@@ -157,9 +163,11 @@ pub fn deliver(app: &AppHandle, capture: &Capture, display: u32) -> Result<(), C
         record = library.find(record.id)?;
         picture = library.picture(record.id)?;
     }
+    let id = record.id;
     if settings.show_thumbnail {
         thumbnails::show_capture(app, record, display);
     }
+    history::delete_old(app);
     if settings.copy_after_capture {
         let png = output::for_clipboard(&picture, capture.scale, &settings)?;
         clipboard::copy_png(&png)?;
@@ -168,6 +176,7 @@ pub fn deliver(app: &AppHandle, capture: &Capture, display: u32) -> Result<(), C
         let folder = &settings.folder;
         output::save(&picture, capture.scale, &settings, folder, &name)?;
     }
+    history::release(app, id);
     Ok(())
 }
 

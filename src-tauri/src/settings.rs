@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::{
+    history,
     library::Mode,
     selection::Tool,
     shortcuts::{self, ShortcutError},
@@ -37,6 +38,9 @@ pub struct Settings {
     pub thumbnail_size: ThumbnailSize,
     /// How long a thumbnail stays. `None` keeps it until it is closed.
     pub thumbnail_seconds: Option<u32>,
+    pub keep_history: bool,
+    /// `None` keeps captures until they are deleted by hand.
+    pub history_days: Option<u32>,
     pub presets: Vec<Preset>,
     /// Which captures go on a background by themselves.
     pub auto_background: AutoBackground,
@@ -100,6 +104,8 @@ impl Default for Settings {
             thumbnail_corner: Corner::BottomLeft,
             thumbnail_size: ThumbnailSize::Medium,
             thumbnail_seconds: None,
+            keep_history: true,
+            history_days: Some(30),
             presets: Vec::new(),
             auto_background: AutoBackground::Never,
             auto_preset: None,
@@ -167,7 +173,9 @@ pub fn update_settings(app: AppHandle, settings: Settings) -> Result<(), String>
         shortcuts: current(&app).shortcuts,
         ..settings
     };
-    save(&app, settings).map_err(|e| e.to_string())
+    save(&app, settings).map_err(|e| e.to_string())?;
+    history::delete_old(&app);
+    Ok(())
 }
 
 /// Keeps the old keys if macOS refuses the new ones.

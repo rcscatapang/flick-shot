@@ -12,7 +12,7 @@ use tauri::{
 };
 use tauri_nspanel::{ManagerExt, PanelHandle, PanelLevel};
 
-use crate::{backdrop, library::Record, panels, screen, thumbnails};
+use crate::{backdrop, history, library::Record, panels, screen, thumbnails};
 
 const LABEL: &str = "pin-";
 /// A new pin covers at most this part of the screen.
@@ -279,7 +279,8 @@ fn copy_or_save(app: &AppHandle, index: usize, save: bool) {
 }
 
 pub fn unlock_all(app: &AppHandle) {
-    for index in 0..app.state::<Pins>().lock().len() {
+    let count = app.state::<Pins>().lock().len();
+    for index in 0..count {
         if let Ok(panel) = app.get_webview_panel(&format!("{LABEL}{index}")) {
             panel.as_panel().setIgnoresMouseEvents(false);
         }
@@ -298,8 +299,36 @@ fn close(app: &AppHandle, index: usize) {
         panel.hide();
         backdrop::remove(&panel.content_view());
     }
-    if let Some(pin) = app.state::<Pins>().lock().get_mut(index) {
-        *pin = None;
+    let closed = app
+        .state::<Pins>()
+        .lock()
+        .get_mut(index)
+        .and_then(Option::take);
+    if let Some(pin) = closed {
+        history::release(app, pin.id);
+    }
+}
+
+pub fn shows(app: &AppHandle, id: i64) -> bool {
+    let pins = app.state::<Pins>();
+    let pins = pins.lock();
+    pins.iter().flatten().any(|pin| pin.id == id)
+}
+
+/// Closes the pins of a deleted capture.
+pub fn forget(app: &AppHandle, id: i64) {
+    let handle = app.clone();
+    let closed = app.run_on_main_thread(move || {
+        // In the head of the loop, the lock would last until the loop ends.
+        let count = handle.state::<Pins>().lock().len();
+        for index in 0..count {
+            if id_of(&handle, index) == Some(id) {
+                close(&handle, index);
+            }
+        }
+    });
+    if let Err(error) = closed {
+        eprintln!("could not close the pins: {error}");
     }
 }
 

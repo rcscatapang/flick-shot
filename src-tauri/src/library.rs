@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rusqlite::{params, OptionalExtension, Row};
+use rusqlite::{params, OptionalExtension, Params, Row};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -19,7 +19,9 @@ use crate::{
 const ORIGINAL: &str = "original.png";
 const EDITED: &str = "edited.png";
 const DOCUMENT: &str = "document.json";
-const COLUMNS: &str = "id, taken_at, mode, width, height, scale, version, redacted";
+/// The longer side of the small copy for lists, in pixels.
+const PREVIEW_SIZE: usize = 600;
+const COLUMNS: &str = "id, taken_at, mode, width, height, scale, version, redacted, kept";
 
 #[derive(Debug, thiserror::Error)]
 pub enum LibraryError {
@@ -80,6 +82,16 @@ pub struct Record {
     pub version: u32,
     /// The original still holds what a redaction hides.
     pub redacted: bool,
+    /// Whether history holds it. Otherwise it goes when nothing shows it.
+    pub kept: bool,
+}
+
+/// How a new capture gets into the library. Times are milliseconds since 1970.
+#[derive(Clone, Copy)]
+pub struct Entry {
+    pub taken_at: i64,
+    pub added_at: i64,
+    pub kept: bool,
 }
 
 pub struct Library<'a> {
@@ -93,20 +105,37 @@ pub fn of(app: &AppHandle) -> Result<Library<'_>, tauri::Error> {
     Ok(Library::new(app.state::<Store>().inner(), folder))
 }
 
+/// Runs `action` on the library and turns its error into a message.
+pub fn with<T>(
+    app: &AppHandle,
+    action: impl FnOnce(&Library) -> Result<T, LibraryError>,
+) -> Result<T, String> {
+    let library = of(app).map_err(|e| e.to_string())?;
+    action(&library).map_err(|e| e.to_string())
+}
+
 impl<'a> Library<'a> {
     pub fn new(store: &'a Store, folder: PathBuf) -> Self {
         Library { store, folder }
     }
 
-    pub fn add(&self, capture: &Capture, taken_at: i64) -> Result<Record, LibraryError> {
+    pub fn add(&self, capture: &Capture, entry: Entry) -> Result<Record, LibraryError> {
         let png = capture.picture.encode(Format::Png, capture.scale)?;
         let (width, height) = capture.picture.size();
         let (width, height) = (width as u32, height as u32);
         let connection = self.store.connection();
         connection.execute(
-            "INSERT INTO captures (taken_at, mode, width, height, scale)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![taken_at, capture.mode.name(), width, height, capture.scale],
+            "INSERT INTO captures (taken_at, added_at, kept, mode, width, height, scale)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                entry.taken_at,
+                entry.added_at,
+                entry.kept,
+                capture.mode.name(),
+                width,
+                height,
+                capture.scale
+            ],
         )?;
         let id = connection.last_insert_rowid();
         drop(connection);
@@ -114,16 +143,7 @@ impl<'a> Library<'a> {
             self.delete(id)?;
             return Err(error.into());
         }
-        Ok(Record {
-            id,
-            taken_at,
-            mode: capture.mode,
-            width,
-            height,
-            scale: capture.scale,
-            version: 0,
-            redacted: false,
-        })
+        self.find(id)
     }
 
     pub fn find(&self, id: i64) -> Result<Record, LibraryError> {
@@ -136,6 +156,47 @@ impl<'a> Library<'a> {
             )
             .optional()?
             .ok_or(LibraryError::Gone)
+    }
+
+    /// From newest to oldest.
+    pub fn list(&self) -> Result<Vec<Record>, LibraryError> {
+        let connection = self.store.connection();
+        let mut query =
+            connection.prepare(&format!("SELECT {COLUMNS} FROM captures ORDER BY id DESC"))?;
+        let records = query.query_map([], read_record)?;
+        Ok(records.collect::<Result<_, _>>()?)
+    }
+
+    pub fn added_before(&self, limit: i64) -> Result<Vec<i64>, LibraryError> {
+        self.ids("SELECT id FROM captures WHERE added_at < ?1", [limit])
+    }
+
+    pub fn not_kept(&self) -> Result<Vec<i64>, LibraryError> {
+        self.ids("SELECT id FROM captures WHERE kept = 0", [])
+    }
+
+    fn ids(&self, query: &str, limits: impl Params) -> Result<Vec<i64>, LibraryError> {
+        let connection = self.store.connection();
+        let mut query = connection.prepare(query)?;
+        let ids = query.query_map(limits, |row| row.get(0))?;
+        Ok(ids.collect::<Result<_, _>>()?)
+    }
+
+    /// A small PNG of the image. It is stored, because reading a large capture
+    /// for each row of a list is slow.
+    pub fn preview_png(&self, id: i64) -> Result<Vec<u8>, LibraryError> {
+        let record = self.find(id)?;
+        let name = preview_name(record.version);
+        match fs::read(self.path(id).join(&name)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            png => return Ok(png?),
+        }
+        let png = self
+            .picture(id)?
+            .fit(PREVIEW_SIZE)?
+            .encode(Format::Png, 1.0)?;
+        write(&self.path(id), &name, &png)?;
+        Ok(png)
     }
 
     /// The image as a person last saw it.
@@ -179,6 +240,10 @@ impl<'a> Library<'a> {
              WHERE id = ?1",
             params![id, width as u32, height as u32, redacted],
         )?;
+        match fs::remove_file(folder.join(preview_name(record.version))) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
         self.find(id)
     }
 
@@ -204,7 +269,12 @@ impl<'a> Library<'a> {
     }
 
     /// Adds the capture from a Flick file as a new one.
-    pub fn import(&self, contents: &Contents) -> Result<Record, LibraryError> {
+    pub fn import(
+        &self,
+        contents: &Contents,
+        added_at: i64,
+        kept: bool,
+    ) -> Result<Record, LibraryError> {
         let About {
             taken_at,
             mode,
@@ -221,7 +291,14 @@ impl<'a> Library<'a> {
             Some((document, edited)) => Some((document, Picture::decode(edited)?)),
             None => None,
         };
-        let record = self.add(&capture, taken_at)?;
+        let record = self.add(
+            &capture,
+            Entry {
+                taken_at,
+                added_at,
+                kept,
+            },
+        )?;
         match edit {
             Some((document, picture)) => self.save_edit(record.id, document, &picture, redacted),
             None => Ok(record),
@@ -246,6 +323,10 @@ impl<'a> Library<'a> {
     }
 }
 
+fn preview_name(version: u32) -> String {
+    format!("preview-{version}.png")
+}
+
 fn read_record(row: &Row) -> rusqlite::Result<Record> {
     let mode: String = row.get("mode")?;
     Ok(Record {
@@ -257,6 +338,7 @@ fn read_record(row: &Row) -> rusqlite::Result<Record> {
         scale: row.get("scale")?,
         version: row.get("version")?,
         redacted: row.get("redacted")?,
+        kept: row.get("kept")?,
     })
 }
 
@@ -283,12 +365,49 @@ mod tests {
         }
     }
 
+    fn entry(added_at: i64) -> Entry {
+        Entry {
+            taken_at: 500,
+            added_at,
+            kept: true,
+        }
+    }
+
+    #[test]
+    fn age_counts_from_when_a_capture_was_added() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path()).unwrap();
+        let library = Library::new(&store, folder.path().join("captures"));
+        let old = library.add(&capture(), entry(1000)).unwrap().id;
+        let new = library.add(&capture(), entry(2000)).unwrap().id;
+        assert_eq!(library.added_before(2000).unwrap(), [old]);
+        assert_eq!(library.not_kept().unwrap(), Vec::<i64>::new());
+        let ids: Vec<_> = library.list().unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(ids, [new, old]);
+    }
+
+    #[test]
+    fn a_preview_follows_an_edit() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path()).unwrap();
+        let library = Library::new(&store, folder.path().join("captures"));
+        let id = library.add(&capture(), entry(1000)).unwrap().id;
+        let before = library.preview_png(id).unwrap();
+        assert_eq!(library.preview_png(id).unwrap(), before);
+        let edited = picture_of(1, 1, &[7, 7, 7, 255]);
+        library.save_edit(id, "{}", &edited, true).unwrap();
+        let after = Picture::decode(&library.preview_png(id).unwrap()).unwrap();
+        assert_eq!(pixels_of(&after), [7, 7, 7, 255]);
+        // The old preview can show what the edit redacted.
+        assert!(!library.path(id).join(preview_name(0)).exists());
+    }
+
     #[test]
     fn a_capture_comes_back_with_the_same_pixels() {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path()).unwrap();
         let library = Library::new(&store, folder.path().join("captures"));
-        let record = library.add(&capture(), 1000).unwrap();
+        let record = library.add(&capture(), entry(1000)).unwrap();
         assert_eq!(library.find(record.id).unwrap(), record);
         assert_eq!(pixels_of(&library.picture(record.id).unwrap()), PIXELS);
     }
@@ -298,7 +417,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path()).unwrap();
         let library = Library::new(&store, folder.path().join("captures"));
-        let id = library.add(&capture(), 1000).unwrap().id;
+        let id = library.add(&capture(), entry(1000)).unwrap().id;
         assert_eq!(library.document(id).unwrap(), None);
 
         let edited = picture_of(1, 1, &[7, 7, 7, 255]);
@@ -316,8 +435,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path()).unwrap();
         let library = Library::new(&store, folder.path().join("captures"));
-        let id = library.add(&capture(), 1000).unwrap().id;
-        let other = library.add(&capture(), 2000).unwrap().id;
+        let id = library.add(&capture(), entry(1000)).unwrap().id;
+        let other = library.add(&capture(), entry(2000)).unwrap().id;
         library.delete(id).unwrap();
         library.delete(id).unwrap();
         assert!(matches!(library.find(id), Err(LibraryError::Gone)));

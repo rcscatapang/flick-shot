@@ -13,8 +13,9 @@ use tauri::{AppHandle, Manager, Url};
 use zip::{read::ZipFile, result::ZipError, write::SimpleFileOptions, ZipArchive, ZipWriter};
 
 use crate::{
-    editor,
+    capture, editor, history,
     library::{self, LibraryError, Mode, Record},
+    settings,
     store::Store,
     thumbnails,
 };
@@ -158,7 +159,10 @@ fn save(app: &AppHandle, id: i64, path: &Path) -> Result<(), FileError> {
 
 fn open(app: &AppHandle, path: &Path) -> Result<Record, FileError> {
     let contents = unpack(&fs::read(path)?)?;
-    Ok(library::of(app)?.import(&contents)?)
+    let kept = settings::current(app).keep_history;
+    let record = library::of(app)?.import(&contents, capture::now(), kept)?;
+    history::changed(app);
+    Ok(record)
 }
 
 #[tauri::command(async)]

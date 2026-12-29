@@ -10,6 +10,7 @@ mod editor;
 mod export;
 mod flick_file;
 mod geometry;
+mod history;
 mod library;
 mod output;
 mod panels;
@@ -70,6 +71,9 @@ pub fn run() {
             flick_file::save_flick_file,
             flick_file::open_flick_file,
             presets::preset_applied,
+            history::list_captures,
+            history::delete_capture,
+            history::delete_all_captures,
             pins::pin_capture,
             pins::move_pin,
             pins::resize_pin,
@@ -93,9 +97,9 @@ pub fn run() {
             selection::prepare(app.handle())?;
             countdown::prepare(app.handle())?;
             thumbnails::prepare(app.handle())?;
-            thumbnails::clear_drags(app.handle());
             shortcuts::register(app.handle());
             flick_file::open_waiting(app.handle());
+            clean_up(app.handle());
             if let Err(error) = settings::update_login_item(app.handle()) {
                 eprintln!("could not update the login item: {error}");
             }
@@ -106,6 +110,16 @@ pub fn run() {
         .expect("error while building tauri application");
     app.set_activation_policy(ActivationPolicy::Accessory);
     app.run(on_run_event);
+}
+
+/// In the background, because a long history takes a while.
+fn clean_up(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        thumbnails::clear_drags(&app);
+        history::delete_leftovers(&app);
+        history::delete_old(&app);
+    });
 }
 
 fn on_run_event(app: &AppHandle, event: RunEvent) {

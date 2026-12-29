@@ -15,8 +15,8 @@ use tauri::{async_runtime::channel, ipc::Response, AppHandle, Emitter, Manager, 
 use tauri_nspanel::{ManagerExt, PanelLevel};
 
 use crate::{
-    capture, clipboard,
-    library::{self, LibraryError, Record},
+    capture, clipboard, history,
+    library::{self, Record},
     output, panels,
     picture::{Format, Picture},
     screen,
@@ -41,6 +41,13 @@ impl Card {
     fn key(&self) -> u64 {
         match self {
             Card::Capture { key, .. } | Card::Notice { key, .. } => *key,
+        }
+    }
+
+    fn id(&self) -> Option<i64> {
+        match self {
+            Card::Capture { record, .. } => Some(record.id),
+            Card::Notice { .. } => None,
         }
     }
 }
@@ -115,18 +122,27 @@ pub fn update(app: &AppHandle, changed: &Record) {
     send(app, &stack);
 }
 
-pub fn restore_last(app: &AppHandle) {
+pub fn shows(app: &AppHandle, id: i64) -> bool {
     let thumbnails = app.state::<Thumbnails>();
-    let Some(id) = thumbnails.lock().last_closed.take() else {
-        return;
-    };
-    match library::of(app).map(|library| library.find(id)) {
-        Ok(Ok(record)) => {
+    let stack = thumbnails.lock();
+    stack.cards.iter().any(|card| card.id() == Some(id))
+}
+
+/// Brings back the thumbnail that was closed last. After a restart that is the
+/// newest capture.
+pub fn restore_last(app: &AppHandle) {
+    let last = app.state::<Thumbnails>().lock().last_closed.take();
+    let found = library::with(app, |library| match last {
+        Some(id) => library.find(id).map(Some),
+        None => Ok(library.list()?.into_iter().next()),
+    });
+    match found {
+        Ok(Some(record)) if !shows(app, record.id) => {
             let display = screen::display_with_pointer();
             add(app, display, |key| Card::Capture { key, record });
         }
-        Ok(Err(error)) => show_notice(app, error.to_string()),
-        Err(error) => eprintln!("could not restore the thumbnail: {error}"),
+        Ok(_) => {}
+        Err(error) => show_notice(app, error),
     }
 }
 
@@ -136,9 +152,23 @@ fn close(app: &AppHandle, key: u64) {
     let Some(index) = stack.cards.iter().position(|card| card.key() == key) else {
         return;
     };
-    if let Card::Capture { record, .. } = stack.cards.remove(index) {
-        stack.last_closed = Some(record.id);
+    let id = stack.cards.remove(index).id();
+    if id.is_some() {
+        stack.last_closed = id;
     }
+    send(app, &stack);
+    drop(stack);
+    if let Some(id) = id {
+        history::release(app, id);
+    }
+}
+
+/// Removes the thumbnails of a deleted capture.
+pub fn forget(app: &AppHandle, id: i64) {
+    let thumbnails = app.state::<Thumbnails>();
+    let mut stack = thumbnails.lock();
+    stack.cards.retain(|card| card.id() != Some(id));
+    stack.last_closed = stack.last_closed.filter(|last| *last != id);
     send(app, &stack);
 }
 
@@ -196,12 +226,10 @@ pub fn fit_thumbnails(app: AppHandle, width: f64, height: f64) -> Result<(), Str
     Ok(())
 }
 
-/// A small PNG of the capture, at most `size` pixels wide or high.
+/// A small PNG of the capture.
 #[tauri::command(async)]
-pub fn capture_preview(app: AppHandle, id: i64, size: usize) -> Result<Response, String> {
-    let picture = picture(&app, id)?;
-    let small = picture.fit(size).map_err(|e| e.to_string())?;
-    let png = small.encode(Format::Png, 1.0).map_err(|e| e.to_string())?;
+pub fn capture_preview(app: AppHandle, id: i64) -> Result<Response, String> {
+    let png = library::with(&app, |library| library.preview_png(id))?;
     Ok(Response::new(png))
 }
 
@@ -307,19 +335,11 @@ fn save_to(app: &AppHandle, id: i64, folder: PathBuf) -> Result<PathBuf, String>
 }
 
 pub fn find(app: &AppHandle, id: i64) -> Result<Record, String> {
-    with_library(app, |library| library.find(id))
+    library::with(app, |library| library.find(id))
 }
 
 pub fn picture(app: &AppHandle, id: i64) -> Result<Picture, String> {
-    with_library(app, |library| library.picture(id))
-}
-
-fn with_library<T>(
-    app: &AppHandle,
-    action: impl FnOnce(&library::Library) -> Result<T, LibraryError>,
-) -> Result<T, String> {
-    let library = library::of(app).map_err(|e| e.to_string())?;
-    action(&library).map_err(|e| e.to_string())
+    library::with(app, |library| library.picture(id))
 }
 
 #[cfg(test)]

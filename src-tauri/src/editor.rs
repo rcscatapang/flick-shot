@@ -13,6 +13,7 @@ use tauri::{
 
 use crate::{
     export::{self, Edit},
+    history,
     library::{self, Library, Record},
     picture::{Format, Picture, PictureError},
     pins, thumbnails, windows,
@@ -121,6 +122,7 @@ pub fn save_edit(app: AppHandle, request: Request) -> Result<Record, String> {
     let record = store(&library, &header, overlay, backdrop).map_err(|e| e.to_string())?;
     thumbnails::update(&app, &record);
     pins::update(&app, &record);
+    history::changed(&app);
     Ok(record)
 }
 

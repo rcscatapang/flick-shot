@@ -2,7 +2,7 @@
 
 use tauri::{ActivationPolicy, AppHandle, Manager, Window, WindowEvent};
 
-use crate::editor;
+use crate::{editor, history};
 
 const MAIN: &str = "main";
 
@@ -34,9 +34,23 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
             }
             hide_dock_icon_if_unused(window);
         }
-        WindowEvent::Destroyed => hide_dock_icon_if_unused(window),
+        WindowEvent::Destroyed => {
+            hide_dock_icon_if_unused(window);
+            release_capture(window);
+        }
         _ => {}
     }
+}
+
+/// The label of an editor ends with the id of its capture.
+fn release_capture(closed: &Window) {
+    let id = closed.label().strip_prefix(editor::LABEL);
+    let Some(id) = id.and_then(|id| id.parse().ok()) else {
+        return;
+    };
+    // The window is still in the list until this event is over.
+    let app = closed.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || history::release(&app, id));
 }
 
 fn hide_dock_icon_if_unused(closed: &Window) {

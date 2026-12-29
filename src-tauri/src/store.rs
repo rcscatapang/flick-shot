@@ -23,7 +23,9 @@ const SCHEMA: &str = "
         height INTEGER NOT NULL,
         scale REAL NOT NULL,
         version INTEGER NOT NULL DEFAULT 0,
-        redacted INTEGER NOT NULL DEFAULT 0
+        redacted INTEGER NOT NULL DEFAULT 0,
+        added_at INTEGER NOT NULL,
+        kept INTEGER NOT NULL
     ) STRICT;
 ";
 
