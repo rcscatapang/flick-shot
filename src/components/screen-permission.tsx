@@ -20,7 +20,7 @@ export function ScreenPermission() {
   return (
     <section
       role="alert"
-      className="max-w-md rounded-lg border bg-card p-4 text-sm"
+      className="mx-auto mt-6 max-w-lg rounded-lg border bg-card p-4 text-sm"
     >
       <h2 className="font-semibold">Flick can't see the screen yet</h2>
       <p className="mt-1 text-muted-foreground">

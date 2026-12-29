@@ -1,0 +1,189 @@
+//! What a person can change about Flick.
+
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{PoisonError, RwLock},
+};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_autostart::ManagerExt;
+
+use crate::{
+    selection::Tool,
+    shortcuts::{self, ShortcutError},
+    store::{Store, StoreError},
+};
+
+const NAME: &str = "settings";
+const CHANGED_EVENT: &str = "settings-changed";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub copy_after_capture: bool,
+    pub save_after_capture: bool,
+    pub folder: PathBuf,
+    pub format: FileFormat,
+    /// From 1 to 100, for JPEG.
+    pub quality: u8,
+    pub scale_to_1x: bool,
+    pub convert_to_srgb: bool,
+    pub window_shadow: bool,
+    /// Keys such as `Control+Shift+Digit4`. `None` turns a shortcut off.
+    pub shortcuts: BTreeMap<Tool, Option<String>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileFormat {
+    Png,
+    Jpeg,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            copy_after_capture: true,
+            save_after_capture: false,
+            folder: PathBuf::new(),
+            format: FileFormat::Png,
+            quality: 90,
+            scale_to_1x: false,
+            convert_to_srgb: false,
+            window_shadow: true,
+            shortcuts: shortcuts::defaults(),
+        }
+    }
+}
+
+/// The settings in memory. Changes are saved before they apply.
+pub struct SettingsState(RwLock<Settings>);
+
+/// Falls back to the defaults if the saved settings cannot be read.
+pub fn load(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let mut settings: Settings = app.state::<Store>().recall(NAME)?.unwrap_or_default();
+    if settings.folder.as_os_str().is_empty() {
+        settings.folder = app.path().picture_dir()?.join("Flick");
+    }
+    // A tool that is newer than the saved settings gets its default.
+    for (tool, keys) in shortcuts::defaults() {
+        settings.shortcuts.entry(tool).or_insert(keys);
+    }
+    app.manage(SettingsState(RwLock::new(settings)));
+    Ok(())
+}
+
+pub fn current(app: &AppHandle) -> Settings {
+    let state = app.state::<SettingsState>();
+    let settings = state.0.read().unwrap_or_else(PoisonError::into_inner);
+    settings.clone()
+}
+
+fn save(app: &AppHandle, settings: Settings) -> Result<(), StoreError> {
+    app.state::<Store>().remember(NAME, &settings)?;
+    let state = app.state::<SettingsState>();
+    *state.0.write().unwrap_or_else(PoisonError::into_inner) = settings.clone();
+    if let Err(error) = app.emit(CHANGED_EVENT, settings) {
+        eprintln!("could not tell the windows about the settings: {error}");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_settings(app: AppHandle) -> Settings {
+    current(&app)
+}
+
+/// Saves everything except the shortcuts, which `set_shortcut` checks first.
+#[tauri::command(async)]
+pub fn update_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
+    let settings = Settings {
+        quality: settings.quality.clamp(1, 100),
+        shortcuts: current(&app).shortcuts,
+        ..settings
+    };
+    save(&app, settings).map_err(|e| e.to_string())
+}
+
+/// Keeps the old keys if macOS refuses the new ones.
+#[tauri::command]
+pub fn set_shortcut(app: AppHandle, tool: Tool, keys: Option<String>) -> Result<(), String> {
+    let mut settings = current(&app);
+    if let Some(keys) = &keys {
+        let taken = settings
+            .shortcuts
+            .iter()
+            .any(|(other, used)| *other != tool && used.as_ref() == Some(keys));
+        if taken {
+            return Err(ShortcutError::UsedByFlick.to_string());
+        }
+        shortcuts::check(keys).map_err(|e| e.to_string())?;
+    }
+    settings.shortcuts.insert(tool, keys);
+    save(&app, settings).map_err(|e| e.to_string())
+}
+
+/// Lets a person press keys that are already a shortcut while they choose new
+/// ones.
+#[tauri::command]
+pub fn pause_shortcuts(app: AppHandle, paused: bool) {
+    if paused {
+        shortcuts::unregister(&app);
+    } else {
+        shortcuts::register(&app);
+    }
+}
+
+/// The system keeps the login item, so its state is always read from there.
+#[tauri::command]
+pub fn get_launch_at_login(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_launch_at_login(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    if enabled != get_launch_at_login(app.clone())? {
+        let autolaunch = app.autolaunch();
+        let result = if enabled {
+            autolaunch.enable()
+        } else {
+            autolaunch.disable()
+        };
+        result.map_err(|e| e.to_string())?;
+    }
+    get_launch_at_login(app)
+}
+
+/// The login item holds the path of the copy that created it. This points it at
+/// this copy, for an app that was moved or installed again. A dev build leaves
+/// it alone.
+pub fn update_login_item(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let autolaunch = app.autolaunch();
+    if tauri::is_dev() || !autolaunch.is_enabled()? {
+        return Ok(());
+    }
+    let file = format!("Library/LaunchAgents/{}.plist", app.package_info().name);
+    let login_item = std::fs::read_to_string(app.path().home_dir()?.join(file))?;
+    let this_copy = std::env::current_exe()?.canonicalize()?;
+    if !login_item.contains(&format!("<string>{}</string>", this_copy.display())) {
+        autolaunch.enable()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_from_an_older_version_get_the_new_defaults() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"format":"jpeg","shortcuts":{"area":null},"removed":1}"#)
+                .unwrap();
+        assert_eq!(settings.format, FileFormat::Jpeg);
+        assert_eq!(settings.shortcuts.get(&Tool::Area), Some(&None));
+        assert!(settings.copy_after_capture);
+    }
+}

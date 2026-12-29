@@ -6,7 +6,10 @@ use objc2_core_foundation::{
     CFDictionary, CFMutableData, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
 };
 use objc2_core_graphics::CGImage;
-use objc2_image_io::{kCGImagePropertyDPIHeight, kCGImagePropertyDPIWidth, CGImageDestination};
+use objc2_image_io::{
+    kCGImageDestinationLossyCompressionQuality, kCGImagePropertyDPIHeight,
+    kCGImagePropertyDPIWidth, CGImageDestination,
+};
 
 use crate::geometry::PixelRect;
 
@@ -23,9 +26,13 @@ pub enum PictureError {
     Draw,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Format {
     Png,
+    Jpeg {
+        /// From 0 to 1.
+        quality: f64,
+    },
     /// Not compressed, so a page can show it sooner. Never saved.
     Bmp,
 }
@@ -34,6 +41,7 @@ impl Format {
     fn type_identifier(self) -> &'static str {
         match self {
             Format::Png => "public.png",
+            Format::Jpeg { .. } => "public.jpeg",
             Format::Bmp => "com.microsoft.bmp",
         }
     }
@@ -75,12 +83,19 @@ impl Picture {
         let data = CFMutableData::new(None, 0).ok_or(PictureError::Encode)?;
         let kind = CFString::from_static_str(format.type_identifier());
         let dpi = CFNumber::new_f64(BASE_DPI * scale);
-        let dpi: &CFType = &dpi;
-        // SAFETY: the keys are constants of ImageIO, and it expects a number for both.
+        let quality = CFNumber::new_f64(match format {
+            Format::Jpeg { quality } => quality,
+            Format::Png | Format::Bmp => 1.0,
+        });
+        // SAFETY: the keys are constants of ImageIO, and it expects a number for each.
         let written = unsafe {
             let properties = CFDictionary::<CFString, CFType>::from_slices(
-                &[kCGImagePropertyDPIWidth, kCGImagePropertyDPIHeight],
-                &[dpi, dpi],
+                &[
+                    kCGImagePropertyDPIWidth,
+                    kCGImagePropertyDPIHeight,
+                    kCGImageDestinationLossyCompressionQuality,
+                ],
+                &[&dpi, &dpi, &quality],
             );
             let destination =
                 CGImageDestination::with_data(&data, &kind, 1, None).ok_or(PictureError::Encode)?;

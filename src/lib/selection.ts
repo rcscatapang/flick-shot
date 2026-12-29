@@ -17,6 +17,7 @@ export interface Session {
   /** From front to back. */
   windows: WindowArea[];
   lastArea: Area | null;
+  windowShadow: boolean;
 }
 
 export type Target =

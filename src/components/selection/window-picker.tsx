@@ -7,11 +7,18 @@ import type { WindowArea } from "@/lib/selection";
 interface Props {
   windows: WindowArea[];
   pointer: Point | null;
+  /** Whether a window keeps its shadow. Option does the opposite. */
+  shadow: boolean;
   onPick: (id: number, shadow: boolean) => void;
 }
 
-/** Highlights the window below the pointer. Option leaves out its shadow. */
-export function WindowPicker({ windows, pointer: first, onPick }: Props) {
+/** Highlights the window below the pointer. */
+export function WindowPicker({
+  windows,
+  pointer: first,
+  shadow,
+  onPick,
+}: Props) {
   const [pointer, setPointer] = useState(first);
   const below = pointer && windows.find(({ area }) => contains(area, pointer));
 
@@ -24,7 +31,7 @@ export function WindowPicker({ windows, pointer: first, onPick }: Props) {
       }
       onPointerLeave={() => setPointer(null)}
       onPointerUp={(event) =>
-        event.button === 0 && below && onPick(below.id, !event.altKey)
+        event.button === 0 && below && onPick(below.id, shadow !== event.altKey)
       }
     >
       {below ? (

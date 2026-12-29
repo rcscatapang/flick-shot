@@ -30,7 +30,7 @@ use crate::{
     panels,
     picture::{Format, Picture},
     screen::{self, Display, Frozen, Window},
-    windows,
+    settings, windows,
 };
 
 const LABEL: &str = "selection-";
@@ -38,7 +38,7 @@ const STARTED_EVENT: &str = "selection-started";
 const CLOSED: &str = "The selection is closed.";
 
 /// What a shortcut or a menu item starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Tool {
     Area,
@@ -65,6 +65,7 @@ struct Open {
     /// From front to back.
     windows: Vec<Window>,
     last_area: Option<LastArea>,
+    window_shadow: bool,
 }
 
 #[derive(Default)]
@@ -99,6 +100,7 @@ pub struct Started {
     pointer: Option<Point>,
     windows: Vec<WindowArea>,
     last_area: Option<Rect>,
+    window_shadow: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -123,6 +125,7 @@ impl Open {
             pointer: screen::pointer().on(display.frame),
             windows: windows.collect(),
             last_area: last_area.map(|last| last.area),
+            window_shadow: self.window_shadow,
         }
     }
 
@@ -196,7 +199,7 @@ fn freeze_and_continue(
     };
     if let Some((frozen, target)) = direct {
         app.state::<Selection>().replace(Session::Idle);
-        capture::deliver(&capture::take(app, frozen, target)?)?;
+        capture::deliver(app, &capture::take(app, frozen, target)?)?;
         return Ok(());
     }
     let open = Open {
@@ -208,6 +211,7 @@ fn freeze_and_continue(
         displays,
         windows: screen::windows(),
         last_area,
+        window_shadow: settings::current(app).window_shadow,
     };
     let frozen = pressed.elapsed();
     app.state::<Selection>()
@@ -370,7 +374,7 @@ fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), Ca
     let open = close(app).ok_or(CaptureError::NoDisplay)?;
     let frozen = open.display(id).ok_or(CaptureError::NoDisplay)?;
     if delay == 0 {
-        return capture::deliver(&capture::take(app, frozen, target)?);
+        return capture::deliver(app, &capture::take(app, frozen, target)?);
     }
     if !countdown::run(app, frozen.display.frame, delay) {
         return Ok(());
@@ -380,5 +384,5 @@ fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), Ca
         .iter()
         .find(|frozen| frozen.display.id == id)
         .ok_or(CaptureError::NoDisplay)?;
-    capture::deliver(&capture::take(app, frozen, target)?)
+    capture::deliver(app, &capture::take(app, frozen, target)?)
 }

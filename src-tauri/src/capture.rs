@@ -1,5 +1,6 @@
 //! Takes one capture and hands it on.
 
+use objc2_foundation::NSDate;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -8,8 +9,10 @@ use crate::{
     clipboard,
     clipboard::ClipboardError,
     geometry::Rect,
-    picture::{Format, Picture, PictureError},
+    output::{self, OutputError},
+    picture::{Picture, PictureError},
     screen::{self, Frozen, ScreenError},
+    settings,
     store::Store,
 };
 
@@ -30,6 +33,8 @@ pub enum CaptureError {
     Picture(#[from] PictureError),
     #[error(transparent)]
     Clipboard(#[from] ClipboardError),
+    #[error(transparent)]
+    Output(#[from] OutputError),
     #[error("The area is empty.")]
     EmptyArea,
     #[error("The display is not connected.")]
@@ -121,8 +126,21 @@ fn add_shadow(window: &Picture, scale: f64) -> Result<Picture, PictureError> {
     canvas.into_picture()
 }
 
-pub fn deliver(capture: &Capture) -> Result<(), CaptureError> {
-    let png = capture.picture.encode(Format::Png, capture.scale)?;
-    clipboard::copy_png(&png)?;
+/// Does what the settings say should happen after a capture.
+pub fn deliver(app: &AppHandle, capture: &Capture) -> Result<(), CaptureError> {
+    let settings = settings::current(app);
+    if settings.copy_after_capture {
+        let png = output::for_clipboard(&capture.picture, capture.scale, &settings)?;
+        clipboard::copy_png(&png)?;
+    }
+    if settings.save_after_capture {
+        output::save(
+            &capture.picture,
+            capture.scale,
+            &settings,
+            &settings.folder,
+            &output::file_name(&NSDate::now()),
+        )?;
+    }
     Ok(())
 }

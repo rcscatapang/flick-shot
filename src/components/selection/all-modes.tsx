@@ -52,6 +52,7 @@ export function AllModes({ session, onCapture }: Props) {
         <WindowPicker
           windows={session.windows}
           pointer={session.pointer}
+          shadow={session.windowShadow}
           onPick={(id, shadow) => onCapture({ kind: "window", id, shadow }, delay)}
         />
       )}

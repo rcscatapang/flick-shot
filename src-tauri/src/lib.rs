@@ -6,11 +6,13 @@ mod capture;
 mod clipboard;
 mod countdown;
 mod geometry;
+mod output;
 mod panels;
 mod permission;
 mod picture;
 mod screen;
 mod selection;
+mod settings;
 mod shortcuts;
 mod store;
 mod tray;
@@ -24,6 +26,10 @@ pub fn run() {
     let mut app = tauri::Builder::default()
         .plugin(tauri_nspanel::init())
         .plugin(shortcuts::plugin())
+        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        // Flick starts in the background, also at login.
+        .activate_ignoring_other_apps(false)
         .manage(selection::Selection::default())
         .manage(countdown::Countdown::default())
         .invoke_handler(tauri::generate_handler![
@@ -36,13 +42,23 @@ pub fn run() {
             selection::frozen_picture,
             selection::cancel_selection,
             selection::finish_selection,
+            settings::get_settings,
+            settings::update_settings,
+            settings::set_shortcut,
+            settings::pause_shortcuts,
+            settings::get_launch_at_login,
+            settings::set_launch_at_login,
         ])
         .setup(|app| {
             app.manage(Store::open(&app.path().app_data_dir()?)?);
+            settings::load(app.handle())?;
             tray::create(app.handle())?;
             selection::prepare(app.handle())?;
             countdown::prepare(app.handle())?;
             shortcuts::register(app.handle());
+            if let Err(error) = settings::update_login_item(app.handle()) {
+                eprintln!("could not update the login item: {error}");
+            }
             Ok(())
         })
         .on_window_event(windows::on_event)

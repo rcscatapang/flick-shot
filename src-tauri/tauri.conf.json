@@ -16,11 +16,12 @@
       {
         "label": "main",
         "title": "Flick",
-        "width": 640,
-        "height": 480,
-        "resizable": false,
+        "width": 860,
+        "height": 620,
         "center": true,
-        "visible": false
+        "visible": false,
+        "minWidth": 680,
+        "minHeight": 480
       }
     ],
     "security": {

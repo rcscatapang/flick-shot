@@ -4,8 +4,8 @@ use std::ptr;
 
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGBitmapContextCreateImage, CGColor, CGColorSpace, CGContext, CGImage,
-    CGImageAlphaInfo, CGInterpolationQuality,
+    kCGColorSpaceSRGB, CGBitmapContextCreate, CGBitmapContextCreateImage, CGBitmapContextGetWidth,
+    CGColor, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGInterpolationQuality,
 };
 
 use crate::picture::{Picture, PictureError};
@@ -29,6 +29,13 @@ impl Canvas {
     pub fn new(width: usize, height: usize, like: &Picture) -> Result<Canvas, PictureError> {
         let space = CGImage::color_space(Some(like.image()))
             .or_else(CGColorSpace::new_device_rgb)
+            .ok_or(PictureError::Draw)?;
+        Self::with_space(width, height, &space)
+    }
+
+    pub fn srgb(width: usize, height: usize) -> Result<Canvas, PictureError> {
+        // SAFETY: the name is a constant of CoreGraphics.
+        let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))
             .ok_or(PictureError::Draw)?;
         Self::with_space(width, height, &space)
     }
@@ -68,6 +75,15 @@ impl Canvas {
         );
     }
 
+    pub fn fill_white(&self) {
+        let (width, height) = (CGBitmapContextGetWidth(Some(&self.context)), self.height);
+        CGContext::set_fill_color_with_color(
+            Some(&self.context),
+            Some(&CGColor::new_srgb(1.0, 1.0, 1.0, 1.0)),
+        );
+        CGContext::fill_rect(Some(&self.context), self.rect(0, 0, width, height));
+    }
+
     pub fn set_shadow(&self, shadow: Shadow) {
         CGContext::set_shadow_with_color(
             Some(&self.context),
@@ -95,7 +111,6 @@ impl Canvas {
 
 #[cfg(test)]
 pub mod testing {
-    use objc2_core_graphics::kCGColorSpaceSRGB;
 
     use std::slice;
 
@@ -106,9 +121,7 @@ pub mod testing {
     /// A picture with these red, green, blue, and alpha values.
     pub fn picture_of(width: usize, height: usize, pixels: &[u8]) -> Picture {
         assert_eq!(pixels.len(), width * height * 4);
-        // SAFETY: the name is a constant of CoreGraphics.
-        let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB })).unwrap();
-        let canvas = Canvas::with_space(width, height, &space).unwrap();
+        let canvas = Canvas::srgb(width, height).unwrap();
         let stride = CGBitmapContextGetBytesPerRow(Some(&canvas.context));
         let data = CGBitmapContextGetData(Some(&canvas.context)).cast::<u8>();
         for (index, row) in pixels.chunks(width * 4).enumerate() {
