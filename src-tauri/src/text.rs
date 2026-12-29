@@ -77,7 +77,7 @@ fn read(picture: &Picture) -> Result<Found, TextError> {
             .collect()
     });
     // SAFETY: the results belong to a request that is finished.
-    let codes = unsafe {
+    let codes: Vec<String> = unsafe {
         codes.results().map_or_else(Vec::new, |codes| {
             codes
                 .iter()
@@ -85,7 +85,21 @@ fn read(picture: &Picture) -> Result<Found, TextError> {
                 .collect()
         })
     };
-    Ok(Found { lines, codes })
+    Ok(Found {
+        lines,
+        codes: distinct(codes),
+    })
+}
+
+/// The same code can be in a picture more than once.
+fn distinct(texts: Vec<String>) -> Vec<String> {
+    let mut found = Vec::new();
+    for text in texts {
+        if !found.contains(&text) {
+            found.push(text);
+        }
+    }
+    found
 }
 
 /// macOS prepares its text model once for each app, which can take half a minute.
@@ -164,6 +178,12 @@ mod tests {
         let code = found(&["Scan me"], &["https://example.com"]);
         assert_eq!(code.wanted(false).as_deref(), Some("https://example.com"));
         assert_eq!(found(&[], &[]).wanted(false), None);
+    }
+
+    #[test]
+    fn a_code_that_appears_twice_counts_once() {
+        let codes = ["a", "b", "a"].map(str::to_owned).to_vec();
+        assert_eq!(distinct(codes), ["a", "b"]);
     }
 
     #[test]
