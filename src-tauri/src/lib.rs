@@ -11,6 +11,7 @@ mod export;
 mod flick_file;
 mod geometry;
 mod history;
+mod instance;
 mod library;
 mod output;
 mod panels;
@@ -31,8 +32,11 @@ mod thumbnails;
 mod tray;
 mod windows;
 
+use std::{io, process};
+
 use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent};
 
+use instance::Instance;
 use store::Store;
 
 pub fn run() {
@@ -125,6 +129,18 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
     app.set_activation_policy(ActivationPolicy::Accessory);
+    // Before `run`, which opens the database and registers the shortcuts.
+    let instance = app
+        .path()
+        .app_data_dir()
+        .map_err(io::Error::other)
+        .and_then(|folder| Instance::claim(&folder))
+        .expect("error while opening the app's folder");
+    let Some(instance) = instance else {
+        instance::say_already_running();
+        process::exit(1);
+    };
+    app.manage(instance);
     app.run(on_run_event);
 }
 
@@ -143,6 +159,7 @@ fn on_run_event(app: &AppHandle, event: RunEvent) {
         // The user opened the app again while it was running.
         RunEvent::Reopen { .. } => windows::show_main(app),
         RunEvent::Opened { urls } => flick_file::open_urls(app, &urls),
+        RunEvent::Exit => app.state::<Instance>().release(),
         _ => {}
     }
 }
