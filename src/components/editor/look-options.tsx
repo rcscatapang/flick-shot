@@ -69,7 +69,11 @@ export function LookOptions({ kind, look, onChange, onError }: Props) {
         />
       )}
       {hasColor && (
-        <div role="group" aria-label="Color" className="flex items-center gap-1">
+        <div
+          role="group"
+          aria-label="Color"
+          className="flex items-center gap-1"
+        >
           {COLORS.map((color) => (
             <Swatch
               key={color}
@@ -155,7 +159,11 @@ export function Options<T extends string>({
   onChange,
 }: OptionsProps<T>) {
   return (
-    <div role="group" aria-label={label} className="flex rounded-md border p-0.5">
+    <div
+      role="group"
+      aria-label={label}
+      className="flex rounded-md border p-0.5"
+    >
       {Object.entries<string>(options).map(([name, text]) => (
         <button
           key={name}

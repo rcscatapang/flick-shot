@@ -1,3 +1,4 @@
+import type { Preset } from "@/lib/editor/background";
 import type { Tool } from "@/lib/selection";
 
 export type Corner = "bottomLeft" | "bottomRight" | "topLeft" | "topRight";
@@ -17,6 +18,11 @@ export interface Settings {
   thumbnailSize: ThumbnailSize;
   /** `null` keeps a thumbnail until it is closed. */
   thumbnailSeconds: number | null;
+  presets: Preset[];
+  /** Which captures go on a background by themselves. */
+  autoBackground: "never" | "windows" | "all";
+  /** The name of the preset for them. */
+  autoPreset: string | null;
   shortcuts: Partial<Record<Tool, string | null>>;
 }
 

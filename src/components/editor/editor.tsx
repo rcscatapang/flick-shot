@@ -5,6 +5,7 @@ import { message, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Copy, Download, FilePen, Redo2, Trash2, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/button";
+import { BackgroundPanel } from "@/components/editor/background-panel";
 import { CropOptions } from "@/components/editor/crop-options";
 import { LookOptions } from "@/components/editor/look-options";
 import { Stage } from "@/components/editor/stage";
@@ -19,8 +20,15 @@ import {
   type Document,
   type Kind,
 } from "@/lib/editor/document";
-import { drawOverlay } from "@/lib/editor/draw";
-import { record as addToHistory, redo, startHistory, undo } from "@/lib/editor/history";
+import { frameOf } from "@/lib/editor/background";
+import {
+  amend,
+  record as addToHistory,
+  redo,
+  startHistory,
+  undo,
+} from "@/lib/editor/history";
+import { saveEdit } from "@/lib/editor/save-edit";
 import { measureText } from "@/lib/editor/text";
 import {
   saveLook,
@@ -58,10 +66,16 @@ export function Editor({ record, image, document: opened }: Props) {
   const { scale } = record;
   const chosen = document.annotations.find(({ id }) => id === selected);
   const { area: room, ref: frame } = useRoom();
-  const visible = tool === "crop" ? document.size : visibleArea(document);
+  const visible =
+    tool === "crop"
+      ? document.size
+      : frameOf(visibleArea(document), document.background, scale);
   const actualSize = 1 / scale;
   const [ownZoom, setOwnZoom] = useState<number | null>(null);
-  const fit = Math.min(room.width / visible.width, room.height / visible.height);
+  const fit = Math.min(
+    room.width / visible.width,
+    room.height / visible.height,
+  );
   const zoom = ownZoom ?? Math.max(Math.min(fit, actualSize), 0.01);
 
   function change(next: Document) {
@@ -78,30 +92,14 @@ export function Editor({ record, image, document: opened }: Props) {
     const next = { ...look, ...changes };
     setLook(next);
     saveLook(next);
-    if (chosen) change(replaceAnnotation(document, withLook(chosen, changes, scale)));
+    if (chosen)
+      change(replaceAnnotation(document, withLook(chosen, changes, scale)));
   }
 
   /** Writes the edited picture, which copy, save, drag, and pins then use. */
   async function keep() {
     if (document === saved) return;
-    const visible = visibleArea(document);
-    const header = JSON.stringify({
-      id: record.id,
-      document: JSON.stringify(document),
-      edit: {
-        turns: document.orientation.turns,
-        flipped: document.orientation.flipped,
-        crop: visible,
-        redacted: redactedAreas(document),
-        outputScale: document.outputScale,
-      },
-    });
-    const text = new TextEncoder().encode(header);
-    const length = new DataView(new ArrayBuffer(4));
-    length.setUint32(0, text.length, true);
-    const overlay = await drawOverlay(document, image, scale);
-    const body = await new Blob([length, text, overlay]).arrayBuffer();
-    await invoke("save_edit", new Uint8Array(body));
+    await saveEdit(record.id, document, image, scale);
     setSaved(document);
   }
 
@@ -136,7 +134,11 @@ export function Editor({ record, image, document: opened }: Props) {
       if (redactedAreas(document).length > 0) {
         const answer = await message(
           "The file keeps the original image, so anyone who opens it can remove your redactions.",
-          { title: "Flick", kind: "warning", buttons: { ok: "Continue", cancel: "Cancel" } },
+          {
+            title: "Flick",
+            kind: "warning",
+            buttons: { ok: "Continue", cancel: "Cancel" },
+          },
         );
         if (answer !== "Continue") return null;
       }
@@ -181,7 +183,12 @@ export function Editor({ record, image, document: opened }: Props) {
   }
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    if (event.target instanceof HTMLInputElement) return;
+    const { target } = event;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLSelectElement
+    )
+      return;
     if (event.metaKey) {
       const command = commands[event.key.toLowerCase()];
       if (!command) return;
@@ -221,7 +228,10 @@ export function Editor({ record, image, document: opened }: Props) {
   }, []);
 
   const kind: Kind | null =
-    chosen?.kind ?? (tool === "select" || tool === "crop" ? null : tool);
+    chosen?.kind ??
+    (tool === "select" || tool === "crop" || tool === "background"
+      ? null
+      : tool);
 
   return (
     <main className="flex h-screen flex-col bg-background text-sm">
@@ -276,6 +286,7 @@ export function Editor({ record, image, document: opened }: Props) {
         {tool === "crop" && (
           <CropOptions
             document={document}
+            scale={scale}
             ratio={cropRatio}
             onRatio={setCropRatio}
             onChange={change}
@@ -295,20 +306,34 @@ export function Editor({ record, image, document: opened }: Props) {
           </Button>
         )}
       </div>
-      <div ref={frame} className="flex min-h-0 flex-1 overflow-auto bg-muted p-6">
-        <Stage
-          document={document}
-          image={image}
-          scale={scale}
-          zoom={zoom}
-          tool={tool}
-          look={look}
-          cropRatio={cropRatio}
-          selected={selected}
-          onSelect={setSelected}
-          onChange={change}
-          onError={setNotice}
-        />
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={frame}
+          className="flex min-w-0 flex-1 overflow-auto bg-muted p-6"
+        >
+          <Stage
+            document={document}
+            image={image}
+            scale={scale}
+            zoom={zoom}
+            tool={tool}
+            look={look}
+            cropRatio={cropRatio}
+            selected={selected}
+            onSelect={setSelected}
+            onChange={change}
+            onError={setNotice}
+          />
+        </div>
+        {tool === "background" && (
+          <BackgroundPanel
+            document={document}
+            image={image}
+            onChange={change}
+            onAmend={(next) => setHistory((before) => amend(before, next))}
+            onError={setNotice}
+          />
+        )}
       </div>
       <footer className="flex h-7 shrink-0 items-center justify-between gap-4 border-t px-3 text-xs text-muted-foreground">
         <p role="status" className="truncate">
@@ -342,7 +367,11 @@ function withLook(
   }
   if (changed.kind !== "text") return changed;
   const style = textStyle ?? changed.style;
-  const needed = measureText(changed.text, { style, size: changed.size }, scale);
+  const needed = measureText(
+    changed.text,
+    { style, size: changed.size },
+    scale,
+  );
   return { ...changed, style, area: { ...changed.area, ...needed } };
 }
 

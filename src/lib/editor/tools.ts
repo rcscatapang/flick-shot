@@ -11,12 +11,14 @@ import {
   ScanEye,
   Square,
   Type,
+  Wallpaper,
   type LucideIcon,
 } from "lucide-react";
 
 import type { Kind, RedactionMethod, TextStyle } from "@/lib/editor/document";
 
-export type EditorTool = Exclude<Kind, "image"> | "select" | "crop";
+export type EditorTool =
+  Exclude<Kind, "image"> | "select" | "crop" | "background";
 
 export const TOOLS: {
   name: EditorTool;
@@ -27,6 +29,7 @@ export const TOOLS: {
 }[] = [
   { name: "select", label: "Select", key: "v", icon: MousePointer2 },
   { name: "crop", label: "Crop and turn", key: "c", icon: Crop },
+  { name: "background", label: "Background", key: "b", icon: Wallpaper },
   { name: "arrow", label: "Arrow", key: "a", icon: ArrowUpRight },
   { name: "line", label: "Line", key: "l", icon: Minus },
   { name: "rectangle", label: "Rectangle", key: "r", icon: Square },

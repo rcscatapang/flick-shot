@@ -13,6 +13,7 @@ use crate::{
     library::{self, LibraryError, Mode},
     output::{self, OutputError},
     picture::{Picture, PictureError},
+    presets,
     screen::{self, Frozen, ScreenError},
     settings,
     store::Store,
@@ -100,7 +101,9 @@ pub fn take(app: &AppHandle, frozen: &Frozen, target: Target) -> Result<Capture,
         }
         Target::Window { id, shadow } => {
             let window = screen::capture_window(id)?;
-            let picture = if shadow {
+            // A background draws its own shadow.
+            let on_background = settings::current(app).preset_for(Mode::Window).is_some();
+            let picture = if shadow && !on_background {
                 add_shadow(&window, scale)?
             } else {
                 window
@@ -143,18 +146,27 @@ fn add_shadow(window: &Picture, scale: f64) -> Result<Picture, PictureError> {
 /// so that a full clipboard or a missing folder never loses it.
 pub fn deliver(app: &AppHandle, capture: &Capture, display: u32) -> Result<(), CaptureError> {
     let settings = settings::current(app);
-    let record = library::of(app)?.add(capture, now())?;
+    let library = library::of(app)?;
+    let mut record = library.add(capture, now())?;
     let name = output::file_name(record.taken_at);
+    let mut picture = capture.picture.clone();
+    if let Some(preset) = settings.preset_for(capture.mode) {
+        if let Some(problem) = presets::apply(app, record.id, preset) {
+            thumbnails::show_notice(app, problem);
+        }
+        record = library.find(record.id)?;
+        picture = library.picture(record.id)?;
+    }
     if settings.show_thumbnail {
         thumbnails::show_capture(app, record, display);
     }
     if settings.copy_after_capture {
-        let png = output::for_clipboard(&capture.picture, capture.scale, &settings)?;
+        let png = output::for_clipboard(&picture, capture.scale, &settings)?;
         clipboard::copy_png(&png)?;
     }
     if settings.save_after_capture {
         let folder = &settings.folder;
-        output::save(&capture.picture, capture.scale, &settings, folder, &name)?;
+        output::save(&picture, capture.scale, &settings, folder, &name)?;
     }
     Ok(())
 }

@@ -14,7 +14,12 @@ test("a drag in any direction gives the same area", () => {
 });
 
 test("a locked ratio holds at the edge of the display", () => {
-  const right = areaBetween({ x: 900, y: 100 }, { x: 2000, y: 2000 }, bounds, 2);
+  const right = areaBetween(
+    { x: 900, y: 100 },
+    { x: 2000, y: 2000 },
+    bounds,
+    2,
+  );
   assert.deepEqual(right, { x: 900, y: 100, width: 100, height: 50 });
   const up = areaBetween({ x: 500, y: 100 }, { x: 0, y: -900 }, bounds, 1);
   assert.deepEqual(up, { x: 400, y: 0, width: 100, height: 100 });

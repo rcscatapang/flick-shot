@@ -135,17 +135,26 @@ function drawPath(context: Context, points: Point[]) {
   context.stroke();
 }
 
-function drawLine(context: Context, { kind, from, to, bend }: Of<"arrow" | "line">) {
+function drawLine(
+  context: Context,
+  { kind, from, to, bend }: Of<"arrow" | "line">,
+) {
   const control = bend && controlPoint(from, to, bend);
   const before = control ?? from;
   const length = Math.hypot(to.x - before.x, to.y - before.y);
   let end = to;
   if (kind === "arrow" && length > 0) {
-    const forward = { x: (to.x - before.x) / length, y: (to.y - before.y) / length };
+    const forward = {
+      x: (to.x - before.x) / length,
+      y: (to.y - before.y) / length,
+    };
     const head = Math.min(context.lineWidth * 4.5, length);
     const side = head * 0.42;
     // The shaft ends inside the head, so that the tip stays sharp.
-    end = { x: to.x - forward.x * head * 0.8, y: to.y - forward.y * head * 0.8 };
+    end = {
+      x: to.x - forward.x * head * 0.8,
+      y: to.y - forward.y * head * 0.8,
+    };
     const back = { x: to.x - forward.x * head, y: to.y - forward.y * head };
     context.beginPath();
     context.moveTo(to.x, to.y);
@@ -212,7 +221,10 @@ function drawSpotlights(context: Context, document: Document, scale: number) {
   );
   if (areas.length === 0) return;
   const { width, height } = document.size;
-  const dark = createCanvas({ width: context.canvas.width, height: context.canvas.height });
+  const dark = createCanvas({
+    width: context.canvas.width,
+    height: context.canvas.height,
+  });
   dark.setTransform(context.getTransform());
   dark.fillStyle = "rgb(0 0 0 / 0.55)";
   dark.fillRect(0, 0, width, height);
@@ -264,12 +276,23 @@ function blocksOf(
   image: HTMLImageElement,
   scale: number,
 ): HTMLCanvasElement {
-  const key = JSON.stringify([image.src, document.orientation, area, size, seed]);
+  const key = JSON.stringify([
+    image.src,
+    document.orientation,
+    area,
+    size,
+    seed,
+  ]);
   const known = knownBlocks.get(key);
   if (known) return known;
   const source = createCanvas(area, true);
   source.translate(-area.x, -area.y);
-  drawTurned(source, image, { x: 0, y: 0, ...document.size }, document.orientation);
+  drawTurned(
+    source,
+    image,
+    { x: 0, y: 0, ...document.size },
+    document.orientation,
+  );
   const { data } = source.getImageData(0, 0, area.width, area.height);
   const block = Math.round(sizeOf(BLOCKS, size, scale));
   const mixed = mixBlocks(data, area.width, area.height, block, seed);
@@ -284,7 +307,10 @@ function blocksOf(
   return result.canvas;
 }
 
-function createCanvas({ width, height }: Size, willReadFrequently = false): Context {
+export function createCanvas(
+  { width, height }: Size,
+  willReadFrequently = false,
+): Context {
   const canvas = window.document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -294,7 +320,7 @@ function createCanvas({ width, height }: Size, willReadFrequently = false): Cont
 }
 
 /** The annotations alone, at the full size of the export, as PNG. */
-export async function drawOverlay(
+export function drawOverlay(
   document: Document,
   image: HTMLImageElement,
   scale: number,
@@ -303,8 +329,12 @@ export async function drawOverlay(
   const context = createCanvas(visible);
   context.translate(-visible.x, -visible.y);
   drawAnnotations(context, document, image, scale);
+  return toPng(context);
+}
+
+export async function toPng({ canvas }: Context): Promise<Blob> {
   const png = await new Promise<Blob | null>((resolve) =>
-    context.canvas.toBlob(resolve, "image/png"),
+    canvas.toBlob(resolve, "image/png"),
   );
   if (!png) throw new Error("There is not enough memory to export.");
   return png;

@@ -30,7 +30,9 @@ type Pressed = Pick<
 
 /** The keys as Rust stores them, such as `Control+Shift+Digit4`. `null` while only modifiers are down. */
 export function keysOf(event: Pressed): string | null {
-  if (/^(Control|Alt|Shift|Meta)(Left|Right)$|^CapsLock$|^Fn$/.test(event.code)) {
+  if (
+    /^(Control|Alt|Shift|Meta)(Left|Right)$|^CapsLock$|^Fn$/.test(event.code)
+  ) {
     return null;
   }
   const down = {
@@ -39,7 +41,9 @@ export function keysOf(event: Pressed): string | null {
     Shift: event.shiftKey,
     Super: event.metaKey,
   };
-  const modifiers = MODIFIERS.map(([name]) => name).filter((name) => down[name]);
+  const modifiers = MODIFIERS.map(([name]) => name).filter(
+    (name) => down[name],
+  );
   return [...modifiers, event.code].join("+");
 }
 

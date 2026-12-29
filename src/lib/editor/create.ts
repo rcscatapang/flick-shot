@@ -1,9 +1,5 @@
 import { areaBetween, type Point } from "@/lib/area";
-import {
-  nextId,
-  type Annotation,
-  type Document,
-} from "@/lib/editor/document";
+import { nextId, type Annotation, type Document } from "@/lib/editor/document";
 import type { EditorTool, Look } from "@/lib/editor/tools";
 
 /** The annotation that a press at `at` starts, or `null` if the tool draws none. */
@@ -54,7 +50,9 @@ export function dragAnnotation(
     case "highlighter":
       return {
         ...annotation,
-        points: regular ? [start, snapAngle(start, to)] : [...annotation.points, to],
+        points: regular
+          ? [start, snapAngle(start, to)]
+          : [...annotation.points, to],
       };
     case "counter":
       return { ...annotation, at: to };
@@ -72,7 +70,8 @@ export function dragAnnotation(
 /** Turns the line to the nearest multiple of 45 degrees. */
 function snapAngle(from: Point, to: Point): Point {
   const step = Math.PI / 4;
-  const angle = Math.round(Math.atan2(to.y - from.y, to.x - from.x) / step) * step;
+  const angle =
+    Math.round(Math.atan2(to.y - from.y, to.x - from.x) / step) * step;
   const length = Math.hypot(to.x - from.x, to.y - from.y);
   return {
     x: from.x + Math.cos(angle) * length,
@@ -81,9 +80,14 @@ function snapAngle(from: Point, to: Point): Point {
 }
 
 /** Whether a drag was long enough to mean something. */
-export function isWorthKeeping(annotation: Annotation, smallest: number): boolean {
+export function isWorthKeeping(
+  annotation: Annotation,
+  smallest: number,
+): boolean {
   if ("area" in annotation) {
-    return annotation.area.width >= smallest && annotation.area.height >= smallest;
+    return (
+      annotation.area.width >= smallest && annotation.area.height >= smallest
+    );
   }
   if (annotation.kind === "arrow" || annotation.kind === "line") {
     const { from, to } = annotation;

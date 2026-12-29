@@ -25,7 +25,8 @@ export function mixBlocks(
       for (let y = row * block; y < bottom; y++) {
         for (let x = column * block; x < right; x++) {
           const index = (y * width + x) * 4;
-          for (let part = 0; part < 3; part++) sum[part] += pixels[index + part];
+          for (let part = 0; part < 3; part++)
+            sum[part] += pixels[index + part];
           count++;
         }
       }

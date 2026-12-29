@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { CaptureCard } from "@/components/thumbnails/capture-card";
 import { NoticeCard } from "@/components/thumbnails/notice-card";
+import { usePresets } from "@/hooks/use-presets";
 import { useSettings } from "@/hooks/use-settings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import type { Card } from "@/lib/library";
@@ -15,6 +16,7 @@ export default function ThumbnailsPage() {
   const [cards, setCards] = useState<Card[]>([]);
   const settings = useSettings();
   const list = useRef<HTMLDivElement>(null);
+  usePresets();
   const newest = cards.at(-1)?.key;
 
   useTauriEvent<Card[]>("thumbnails-changed", setCards);
@@ -29,7 +31,10 @@ export default function ThumbnailsPage() {
     void nextPaint().then(() => {
       const size = list.current?.getBoundingClientRect();
       if (stopped || !size) return;
-      return invoke("fit_thumbnails", { width: size.width, height: size.height });
+      return invoke("fit_thumbnails", {
+        width: size.width,
+        height: size.height,
+      });
     });
     return () => {
       stopped = true;

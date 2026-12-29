@@ -2,7 +2,13 @@ import { useId, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
-export function Group({ title, children }: { title: string; children: ReactNode }) {
+export function Group({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
   return (
     <section className="mb-7">
       <h2 className="mb-2 text-sm font-semibold">{title}</h2>

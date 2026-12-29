@@ -13,6 +13,11 @@ export function record<T>(history: History<T>, present: T): History<T> {
   return { past: [...history.past, history.present], present, future: [] };
 }
 
+/** Changes the present without a new step. */
+export function amend<T>(history: History<T>, present: T): History<T> {
+  return { ...history, present, future: [] };
+}
+
 export function undo<T>(history: History<T>): History<T> {
   const previous = history.past.at(-1);
   if (previous === undefined) return history;

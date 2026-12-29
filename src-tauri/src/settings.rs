@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::{
+    library::Mode,
     selection::Tool,
     shortcuts::{self, ShortcutError},
     store::{Store, StoreError},
@@ -36,6 +37,11 @@ pub struct Settings {
     pub thumbnail_size: ThumbnailSize,
     /// How long a thumbnail stays. `None` keeps it until it is closed.
     pub thumbnail_seconds: Option<u32>,
+    pub presets: Vec<Preset>,
+    /// Which captures go on a background by themselves.
+    pub auto_background: AutoBackground,
+    /// The name of the preset for them.
+    pub auto_preset: Option<String>,
     /// Keys such as `Control+Shift+Digit4`. `None` turns a shortcut off.
     pub shortcuts: BTreeMap<Tool, Option<String>>,
 }
@@ -45,6 +51,21 @@ pub struct Settings {
 pub enum FileFormat {
     Png,
     Jpeg,
+}
+
+/// Only the page knows what a background holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Preset {
+    pub name: String,
+    pub background: serde_json::Value,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoBackground {
+    Never,
+    Windows,
+    All,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,8 +100,24 @@ impl Default for Settings {
             thumbnail_corner: Corner::BottomLeft,
             thumbnail_size: ThumbnailSize::Medium,
             thumbnail_seconds: None,
+            presets: Vec::new(),
+            auto_background: AutoBackground::Never,
+            auto_preset: None,
             shortcuts: shortcuts::defaults(),
         }
+    }
+}
+
+impl Settings {
+    /// The preset that a new capture gets by itself.
+    pub fn preset_for(&self, mode: Mode) -> Option<&Preset> {
+        let applies = match self.auto_background {
+            AutoBackground::Never => false,
+            AutoBackground::Windows => mode == Mode::Window,
+            AutoBackground::All => true,
+        };
+        let name = self.auto_preset.as_ref().filter(|_| applies)?;
+        self.presets.iter().find(|preset| preset.name == *name)
     }
 }
 
@@ -202,6 +239,24 @@ pub fn update_login_item(app: &AppHandle) -> Result<(), Box<dyn std::error::Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preset_applies_only_to_the_chosen_captures() {
+        let preset = Preset {
+            name: "Blog".to_owned(),
+            background: serde_json::Value::Null,
+        };
+        let mut settings = Settings {
+            presets: vec![preset],
+            auto_background: AutoBackground::Windows,
+            auto_preset: Some("Blog".to_owned()),
+            ..Settings::default()
+        };
+        assert!(settings.preset_for(Mode::Window).is_some());
+        assert!(settings.preset_for(Mode::Area).is_none());
+        settings.auto_preset = Some("Deleted".to_owned());
+        assert!(settings.preset_for(Mode::Window).is_none());
+    }
 
     #[test]
     fn settings_from_an_older_version_get_the_new_defaults() {

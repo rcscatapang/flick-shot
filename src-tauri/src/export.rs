@@ -21,14 +21,30 @@ pub struct Edit {
     pub crop: PixelRect,
     /// Counts from the corner of `crop`.
     pub redacted: Vec<PixelRect>,
-    /// Pixels of the result for each pixel of `crop`.
+    /// Where the picture goes on the backdrop.
+    pub frame: Option<Frame>,
+    /// Pixels of the result for each pixel before.
     pub output_scale: f64,
+}
+
+/// In pixels of the backdrop.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Frame {
+    pub x: usize,
+    pub y: usize,
+    /// How round the corners of the picture are.
+    pub radius: f64,
 }
 
 /// Pixels without an annotation keep their exact values. Redacted pixels are
 /// removed before the overlay is drawn, so that they are gone even if the
 /// overlay leaves a gap.
-pub fn render(original: &Picture, edit: &Edit, overlay: &Picture) -> Result<Picture, PictureError> {
+pub fn render(
+    original: &Picture,
+    edit: &Edit,
+    overlay: &Picture,
+    backdrop: Option<&Picture>,
+) -> Result<Picture, PictureError> {
     let PixelRect {
         x,
         y,
@@ -44,7 +60,15 @@ pub fn render(original: &Picture, edit: &Edit, overlay: &Picture) -> Result<Pict
         canvas.fill(*area, 0.0);
     }
     canvas.draw(overlay, 0, 0);
-    let picture = canvas.into_picture()?;
+    let mut picture = canvas.into_picture()?;
+    if let (Some(frame), Some(backdrop)) = (edit.frame, backdrop) {
+        let (width, height) = backdrop.size();
+        let canvas = Canvas::new(width, height, original)?;
+        canvas.draw(backdrop, 0, 0);
+        canvas.draw_rounded(&picture, frame.x, frame.y, frame.radius);
+        picture = canvas.into_picture()?;
+    }
+    let (width, height) = picture.size();
     if edit.output_scale == 1.0 {
         return Ok(picture);
     }
@@ -81,6 +105,7 @@ mod tests {
                 height,
             },
             redacted: Vec::new(),
+            frame: None,
             output_scale: 1.0,
         }
     }
@@ -98,7 +123,7 @@ mod tests {
 
     #[test]
     fn untouched_pixels_match_the_original() {
-        let result = render(&original(), &whole(3, 2), &clear(3, 2)).unwrap();
+        let result = render(&original(), &whole(3, 2), &clear(3, 2), None).unwrap();
         assert_eq!(pixels_of(&result), pixels_of(&original()));
     }
 
@@ -119,7 +144,7 @@ mod tests {
                 flipped,
                 ..whole(width, height)
             };
-            let result = render(&original(), &edit, &clear(width, height)).unwrap();
+            let result = render(&original(), &edit, &clear(width, height), None).unwrap();
             assert_eq!(numbers(&result), expected, "{turns} turns, {flipped}");
         }
     }
@@ -136,7 +161,7 @@ mod tests {
             },
             ..whole(2, 3)
         };
-        let result = render(&original(), &edit, &clear(1, 2)).unwrap();
+        let result = render(&original(), &edit, &clear(1, 2), None).unwrap();
         assert_eq!(numbers(&result), [2, 3]);
     }
 
@@ -152,13 +177,36 @@ mod tests {
             ..whole(3, 2)
         };
         // Even an overlay that draws nothing there leaves only black.
-        let result = render(&original(), &edit, &clear(3, 2)).unwrap();
+        let result = render(&original(), &edit, &clear(3, 2), None).unwrap();
         assert_eq!(numbers(&result), [1, 0, 0, 4, 5, 6]);
     }
 
     #[test]
+    fn a_picture_on_a_backdrop_keeps_its_pixels_and_loses_its_corners() {
+        let edit = |radius| Edit {
+            frame: Some(Frame { x: 1, y: 1, radius }),
+            ..whole(3, 2)
+        };
+        let backdrop = picture_of(5, 4, &[90, 0, 0, 255].repeat(20));
+        let render = |radius| {
+            let result = render(&original(), &edit(radius), &clear(3, 2), Some(&backdrop));
+            numbers(&result.unwrap())
+        };
+        #[rustfmt::skip]
+        assert_eq!(render(0.0), [
+            9, 9, 9, 9, 9,
+            9, 1, 2, 3, 9,
+            9, 4, 5, 6, 9,
+            9, 9, 9, 9, 9,
+        ]);
+        let round = render(1.0);
+        assert_eq!(round[7], 2);
+        assert_ne!(round[6], 1);
+    }
+
+    #[test]
     fn an_overlay_of_another_size_is_refused() {
-        assert!(render(&original(), &whole(3, 2), &clear(2, 2)).is_err());
+        assert!(render(&original(), &whole(3, 2), &clear(2, 2), None).is_err());
     }
 
     #[test]
@@ -167,7 +215,7 @@ mod tests {
             output_scale: 2.0,
             ..whole(3, 2)
         };
-        let result = render(&original(), &edit, &clear(3, 2)).unwrap();
+        let result = render(&original(), &edit, &clear(3, 2), None).unwrap();
         assert_eq!(result.size(), (6, 4));
     }
 }

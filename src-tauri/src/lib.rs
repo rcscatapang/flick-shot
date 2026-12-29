@@ -16,6 +16,7 @@ mod panels;
 mod permission;
 mod picture;
 mod pins;
+mod presets;
 mod screen;
 mod selection;
 mod settings;
@@ -42,6 +43,7 @@ pub fn run() {
         .manage(thumbnails::Thumbnails::default())
         .manage(pins::Pins::default())
         .manage(flick_file::Waiting::default())
+        .manage(presets::Pending::default())
         .on_menu_event(|app, event| pins::on_menu_event(app, event.id.as_ref()))
         .invoke_handler(tauri::generate_handler![
             permission::has_screen_permission,
@@ -64,8 +66,10 @@ pub fn run() {
             editor::original_picture,
             editor::save_edit,
             editor::pick_color,
+            editor::background_image,
             flick_file::save_flick_file,
             flick_file::open_flick_file,
+            presets::preset_applied,
             pins::pin_capture,
             pins::move_pin,
             pins::resize_pin,

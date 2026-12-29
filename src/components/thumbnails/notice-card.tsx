@@ -5,7 +5,13 @@ import { useAutoClose } from "@/components/thumbnails/use-auto-close";
 /** A notice has nothing to use later, so it always closes by itself. */
 const SECONDS = 10;
 
-export function NoticeCard({ text, onClose }: { text: string; onClose: () => void }) {
+export function NoticeCard({
+  text,
+  onClose,
+}: {
+  text: string;
+  onClose: () => void;
+}) {
   useAutoClose(SECONDS, false, onClose);
 
   return (

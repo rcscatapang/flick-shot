@@ -9,7 +9,14 @@ import { displaySize, type OnCapture, type Session } from "@/lib/selection";
 import { cn } from "@/lib/utils";
 
 const DELAYS = [0, 3, 5, 10];
-const RATIOS = { Free: null, "1:1": 1, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9, "9:16": 9 / 16 };
+const RATIOS = {
+  Free: null,
+  "1:1": 1,
+  "4:3": 4 / 3,
+  "3:2": 3 / 2,
+  "16:9": 16 / 9,
+  "9:16": 9 / 16,
+};
 type Ratio = keyof typeof RATIOS;
 
 interface Props {
@@ -53,7 +60,9 @@ export function AllModes({ session, onCapture }: Props) {
           windows={session.windows}
           pointer={session.pointer}
           shadow={session.windowShadow}
-          onPick={(id, shadow) => onCapture({ kind: "window", id, shadow }, delay)}
+          onPick={(id, shadow) =>
+            onCapture({ kind: "window", id, shadow }, delay)
+          }
         />
       )}
       {mode === "area" && !area && (
@@ -103,7 +112,11 @@ export function AllModes({ session, onCapture }: Props) {
             <Monitor />
           </ModeButton>
           <Divider />
-          <Choice label="Timer" value={String(delay)} onChange={(v) => setDelay(Number(v))}>
+          <Choice
+            label="Timer"
+            value={String(delay)}
+            onChange={(v) => setDelay(Number(v))}
+          >
             {DELAYS.map((seconds) => (
               <option key={seconds} value={seconds}>
                 {seconds === 0 ? "No timer" : `${seconds} seconds`}

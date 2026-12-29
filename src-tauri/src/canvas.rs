@@ -5,7 +5,7 @@ use std::ptr;
 use objc2_core_foundation::{CFRetained, CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     kCGColorSpaceSRGB, CGBitmapContextCreate, CGBitmapContextCreateImage, CGColor, CGColorSpace,
-    CGContext, CGImage, CGImageAlphaInfo, CGInterpolationQuality,
+    CGContext, CGImage, CGImageAlphaInfo, CGInterpolationQuality, CGPath,
 };
 
 use crate::{
@@ -76,6 +76,22 @@ impl Canvas {
             self.rect(x, y, width, height),
             Some(picture.image()),
         );
+    }
+
+    /// Draws the picture with round corners.
+    pub fn draw_rounded(&self, picture: &Picture, x: usize, y: usize, radius: f64) {
+        let (width, height) = picture.size();
+        let area = self.rect(x, y, width, height);
+        // CoreGraphics stops the program for a radius that does not fit.
+        let radius = radius.clamp(0.0, width.min(height) as f64 / 2.0);
+        // SAFETY: a null transform means none.
+        let corners = unsafe { CGPath::with_rounded_rect(area, radius, radius, std::ptr::null()) };
+        let context = Some(&*self.context);
+        CGContext::save_g_state(context);
+        CGContext::add_path(context, Some(&corners));
+        CGContext::clip(context);
+        self.draw(picture, x, y);
+        CGContext::restore_g_state(context);
     }
 
     /// Draws the picture mirrored if `flipped`, then turned clockwise by

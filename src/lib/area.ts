@@ -84,7 +84,11 @@ export function moveArea(area: Area, by: Point, bounds: Size): Area {
 export function resizeTo(area: Area, size: Size, bounds: Size): Area {
   const width = clamp(size.width, 1, bounds.width);
   const height = clamp(size.height, 1, bounds.height);
-  return moveArea({ x: area.x, y: area.y, width, height }, { x: 0, y: 0 }, bounds);
+  return moveArea(
+    { x: area.x, y: area.y, width, height },
+    { x: 0, y: 0 },
+    bounds,
+  );
 }
 
 export function contains(area: Area, point: Point): boolean {

@@ -93,6 +93,35 @@ export function SettingsView() {
           }
         />
       </Group>
+      <Group title="Backgrounds">
+        <Choice
+          label="Put captures on a background"
+          hint="Save a preset in the editor first."
+          value={settings.autoBackground}
+          options={{
+            never: "Never",
+            windows: "Windows only",
+            all: "All captures",
+          }}
+          onChange={(autoBackground) =>
+            change({
+              autoBackground,
+              autoPreset:
+                settings.autoPreset ?? settings.presets[0]?.name ?? null,
+            })
+          }
+        />
+        {settings.presets.length > 0 && (
+          <Choice
+            label="Preset"
+            value={settings.autoPreset ?? settings.presets[0].name}
+            options={Object.fromEntries(
+              settings.presets.map(({ name }) => [name, name]),
+            )}
+            onChange={(autoPreset) => change({ autoPreset })}
+          />
+        )}
+      </Group>
       <Group title="Files">
         <Row label="Folder" hint={settings.folder}>
           <Button onClick={() => void chooseFolder(settings.folder)}>
@@ -109,7 +138,12 @@ export function SettingsView() {
           <Choice
             label="Quality"
             value={String(settings.quality)}
-            options={{ "60": "Low", "80": "Medium", "90": "High", "100": "Best" }}
+            options={{
+              "60": "Low",
+              "80": "Medium",
+              "90": "High",
+              "100": "Best",
+            }}
             onChange={(quality) => change({ quality: Number(quality) })}
           />
         )}

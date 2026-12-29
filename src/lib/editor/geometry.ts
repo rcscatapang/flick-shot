@@ -12,7 +12,11 @@ import { COUNTERS, HIGHLIGHTERS, sizeOf, STROKES } from "./sizes.ts";
 export type HandleName = Handle | "from" | "to" | "bend";
 
 /** The point halfway along an arrow or a line. */
-export function middle(line: { from: Point; to: Point; bend: Point | null }): Point {
+export function middle(line: {
+  from: Point;
+  to: Point;
+  bend: Point | null;
+}): Point {
   return (
     line.bend ?? {
       x: (line.from.x + line.to.x) / 2,
@@ -41,7 +45,9 @@ function pathOf(annotation: Annotation): Point[] {
   return Array.from({ length: 25 }, (_, index) => {
     const t = index / 24;
     const at = (axis: "x" | "y") =>
-      (1 - t) ** 2 * from[axis] + 2 * (1 - t) * t * control[axis] + t ** 2 * to[axis];
+      (1 - t) ** 2 * from[axis] +
+      2 * (1 - t) * t * control[axis] +
+      t ** 2 * to[axis];
     return { x: at("x"), y: at("y") };
   });
 }
@@ -51,7 +57,12 @@ export function boundsOf(annotation: Annotation, scale: number): Area {
   if (annotation.kind === "counter") {
     const radius = sizeOf(COUNTERS, annotation.size, scale);
     const { x, y } = annotation.at;
-    return { x: x - radius, y: y - radius, width: radius * 2, height: radius * 2 };
+    return {
+      x: x - radius,
+      y: y - radius,
+      width: radius * 2,
+      height: radius * 2,
+    };
   }
   const path = pathOf(annotation);
   const xs = path.map(({ x }) => x);
@@ -114,7 +125,10 @@ export function isHit(
     case "ellipse": {
       const { x, y, width, height } = annotation.area;
       const [rx, ry] = [Math.max(width / 2, 1), Math.max(height / 2, 1)];
-      const radius = Math.hypot((point.x - x - rx) / rx, (point.y - y - ry) / ry);
+      const radius = Math.hypot(
+        (point.x - x - rx) / rx,
+        (point.y - y - ry) / ry,
+      );
       return Math.abs(radius - 1) * Math.min(rx, ry) <= stroke;
     }
     default:
@@ -134,7 +148,9 @@ export function areaHandles(area: Area): { name: Handle; at: Point }[] {
   }));
 }
 
-export function handlesOf(annotation: Annotation): { name: HandleName; at: Point }[] {
+export function handlesOf(
+  annotation: Annotation,
+): { name: HandleName; at: Point }[] {
   switch (annotation.kind) {
     case "arrow":
     case "line":
@@ -163,10 +179,19 @@ export function moveHandle(
   if (annotation.kind === "arrow" || annotation.kind === "line") {
     return { ...annotation, [name]: to };
   }
-  if (!("area" in annotation) || name === "from" || name === "to" || name === "bend") {
+  if (
+    !("area" in annotation) ||
+    name === "from" ||
+    name === "to" ||
+    name === "bend"
+  ) {
     return annotation;
   }
   const { width, height } = annotation.area;
-  const ratio = keepRatio || annotation.kind === "image" ? width / height : null;
-  return { ...annotation, area: resizeArea(annotation.area, name, to, bounds, ratio) };
+  const ratio =
+    keepRatio || annotation.kind === "image" ? width / height : null;
+  return {
+    ...annotation,
+    area: resizeArea(annotation.area, name, to, bounds, ratio),
+  };
 }

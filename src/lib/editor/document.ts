@@ -1,4 +1,5 @@
 import type { Area, Point, Size } from "../area.ts";
+import type { Background } from "./background.ts";
 
 /** The image is mirrored first if `flipped`, then turned clockwise. */
 export interface Orientation {
@@ -46,6 +47,7 @@ export interface Document {
   size: Size;
   orientation: Orientation;
   crop: Area | null;
+  background: Background | null;
   /** Pixels of the export for each pixel of the image. */
   outputScale: number;
   /** From bottom to top. */
@@ -58,6 +60,7 @@ export function createDocument(size: Size): Document {
     size,
     orientation: { turns: 0, flipped: false },
     crop: null,
+    background: null,
     outputScale: 1,
     annotations: [],
   };
@@ -71,7 +74,10 @@ export function visibleArea(document: Document): Area {
 export function wholePixels(area: Area, bounds: Area): Area {
   const left = Math.max(Math.floor(area.x), bounds.x);
   const top = Math.max(Math.floor(area.y), bounds.y);
-  const right = Math.min(Math.ceil(area.x + area.width), bounds.x + bounds.width);
+  const right = Math.min(
+    Math.ceil(area.x + area.width),
+    bounds.x + bounds.width,
+  );
   const bottom = Math.min(
     Math.ceil(area.y + area.height),
     bounds.y + bounds.height,
@@ -95,7 +101,9 @@ export function redactedAreas(document: Document): Area[] {
 }
 
 export function counterNumber(document: Document, id: number): number {
-  const counters = document.annotations.filter(({ kind }) => kind === "counter");
+  const counters = document.annotations.filter(
+    ({ kind }) => kind === "counter",
+  );
   return counters.findIndex((counter) => counter.id === id) + 1;
 }
 

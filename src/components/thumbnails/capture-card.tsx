@@ -82,7 +82,10 @@ export function CaptureCard({ record, width, seconds, onClose }: Props) {
   }
 
   const height = Math.round(
-    Math.min(Math.max((width * record.height) / record.width, 44), width * 0.75),
+    Math.min(
+      Math.max((width * record.height) / record.width, 44),
+      width * 0.75,
+    ),
   );
 
   return (

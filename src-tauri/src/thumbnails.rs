@@ -23,7 +23,7 @@ use crate::{
     settings::{self, Corner},
 };
 
-const LABEL: &str = "thumbnails";
+pub const LABEL: &str = "thumbnails";
 const CHANGED_EVENT: &str = "thumbnails-changed";
 /// Between the thumbnails and the edges of the screen, in points.
 const MARGIN: f64 = 12.0;

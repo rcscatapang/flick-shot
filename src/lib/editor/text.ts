@@ -38,5 +38,7 @@ export function measureText(text: string, look: TextLook, scale: number): Size {
 export function contrastOf(color: string): string {
   const value = Number.parseInt(color.slice(1), 16);
   const [red, green, blue] = [value >> 16, (value >> 8) & 255, value & 255];
-  return red * 0.299 + green * 0.587 + blue * 0.114 > 150 ? "#000000" : "#ffffff";
+  return red * 0.299 + green * 0.587 + blue * 0.114 > 150
+    ? "#000000"
+    : "#ffffff";
 }

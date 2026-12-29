@@ -23,7 +23,13 @@ interface Props {
 }
 
 /** Edits text in the place and look that it has in the image. */
-export function TextInput({ annotation, document, scale, zoom, onDone }: Props) {
+export function TextInput({
+  annotation,
+  document,
+  scale,
+  zoom,
+  onDone,
+}: Props) {
   const [text, setText] = useState(annotation.text);
   const input = useRef<HTMLTextAreaElement>(null);
   const { style, color, size, area } = annotation;
@@ -45,11 +51,16 @@ export function TextInput({ annotation, document, scale, zoom, onDone }: Props) 
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key === "Escape" || (event.key === "Enter" && event.metaKey)) {
+        if (
+          event.key === "Escape" ||
+          (event.key === "Enter" && event.metaKey)
+        ) {
           event.currentTarget.blur();
         }
       }}
-      onBlur={() => onDone({ ...annotation, text, area: { ...area, ...needed } })}
+      onBlur={() =>
+        onDone({ ...annotation, text, area: { ...area, ...needed } })
+      }
       className="absolute resize-none overflow-hidden rounded-sm bg-transparent outline outline-primary"
       style={{
         left: (area.x - visible.x) * zoom,

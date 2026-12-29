@@ -1,6 +1,9 @@
 //! The windows that edit a capture.
 
-use objc2_app_kit::{NSColor, NSColorSampler, NSColorSpace};
+use std::{fs, path::PathBuf};
+
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSColor, NSColorSampler, NSColorSpace, NSScreen, NSWorkspace};
 use serde::{Deserialize, Serialize};
 use tauri::{
     async_runtime::channel,
@@ -11,11 +14,13 @@ use tauri::{
 use crate::{
     export::{self, Edit},
     library::{self, Library, Record},
-    picture::Picture,
+    picture::{Format, Picture, PictureError},
     pins, thumbnails, windows,
 };
 
 pub const LABEL: &str = "editor-";
+/// In pixels.
+const LARGEST_BACKGROUND: usize = 3840;
 /// Room for the toolbars around the picture, in points.
 const CHROME: (f64, f64) = (48.0, 150.0);
 const SMALLEST: (f64, f64) = (860.0, 520.0);
@@ -29,11 +34,13 @@ pub struct Opened {
     document: Option<String>,
 }
 
-/// Comes before the overlay in the body of `save_edit`.
+/// Comes before the pictures in the body of `save_edit`.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Header {
     id: i64,
     document: String,
+    overlay_length: usize,
     edit: Edit,
 }
 
@@ -98,17 +105,20 @@ pub fn original_picture(app: AppHandle, id: i64) -> Result<Response, String> {
     Ok(Response::new(png))
 }
 
-/// The body is the length of the header in four bytes, the header as JSON, and
-/// the overlay as PNG.
+/// The body is the length of the header in four bytes, the header as JSON, the
+/// overlay as PNG, and the backdrop as PNG if the edit has a frame.
 #[tauri::command(async)]
 pub fn save_edit(app: AppHandle, request: Request) -> Result<Record, String> {
     let InvokeBody::Raw(body) = request.body() else {
         return Err("The edit has no picture.".to_owned());
     };
-    let (header, overlay) = split(body).ok_or("The edit is not complete.")?;
+    let (header, pictures) = split(body).ok_or("The edit is not complete.")?;
     let header: Header = serde_json::from_slice(header).map_err(|e| e.to_string())?;
     let library = library(&app)?;
-    let record = store(&library, &header, overlay).map_err(|e| e.to_string())?;
+    let (overlay, backdrop) = pictures
+        .split_at_checked(header.overlay_length)
+        .ok_or("The edit is not complete.")?;
+    let record = store(&library, &header, overlay, backdrop).map_err(|e| e.to_string())?;
     thumbnails::update(&app, &record);
     pins::update(&app, &record);
     Ok(record)
@@ -123,11 +133,55 @@ fn store(
     library: &Library,
     header: &Header,
     overlay: &[u8],
+    backdrop: &[u8],
 ) -> Result<Record, library::LibraryError> {
     let original = Picture::decode(&library.original_png(header.id)?)?;
-    let picture = export::render(&original, &header.edit, &Picture::decode(overlay)?)?;
+    let overlay = Picture::decode(overlay)?;
+    let backdrop = match header.edit.frame {
+        Some(_) => Some(Picture::decode(backdrop)?),
+        None => None,
+    };
+    let picture = export::render(&original, &header.edit, &overlay, backdrop.as_ref())?;
     let redacted = !header.edit.redacted.is_empty();
     library.save_edit(header.id, &header.document, &picture, redacted)
+}
+
+/// The picture behind the windows, or the file at `path`, as a JPEG that is not
+/// larger than a background needs.
+#[tauri::command]
+pub async fn background_image(app: AppHandle, path: Option<PathBuf>) -> Result<Response, String> {
+    let path = match path {
+        Some(path) => path,
+        None => desktop_picture(&app).await?,
+    };
+    let shown = path.display().to_string();
+    let jpeg = fs::read(&path)
+        .map_err(|e| format!("The background {shown} could not be read: {e}"))
+        .and_then(|bytes| shrink(&bytes).map_err(|e| format!("{shown}: {e}")))?;
+    Ok(Response::new(jpeg))
+}
+
+fn shrink(image: &[u8]) -> Result<Vec<u8>, PictureError> {
+    let format = Format::Jpeg { quality: 0.9 };
+    Picture::decode(image)?
+        .fit(LARGEST_BACKGROUND)?
+        .encode(format, 1.0)
+}
+
+/// AppKit answers only on the main thread.
+async fn desktop_picture(app: &AppHandle) -> Result<PathBuf, String> {
+    let (sender, mut found) = channel(1);
+    app.run_on_main_thread(move || {
+        let url = MainThreadMarker::new()
+            .and_then(NSScreen::mainScreen)
+            .and_then(|screen| NSWorkspace::sharedWorkspace().desktopImageURLForScreen(&screen));
+        let path = url.and_then(|url| url.to_file_path());
+        // The command is gone if nobody listens.
+        let _ = sender.try_send(path);
+    })
+    .map_err(|e| e.to_string())?;
+    let path = found.recv().await.flatten();
+    path.ok_or_else(|| "macOS does not say which desktop picture is used.".to_owned())
 }
 
 /// Shows the magnifier of macOS, and returns the color of the chosen point as

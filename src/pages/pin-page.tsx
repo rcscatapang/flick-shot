@@ -28,7 +28,10 @@ export default function PinPage() {
     if (arrow) {
       const distance = event.shiftKey ? 10 : 1;
       const [right, down] = arrow;
-      void invoke("move_pin", { right: right * distance, down: down * distance });
+      void invoke("move_pin", {
+        right: right * distance,
+        down: down * distance,
+      });
     } else if (event.key === "Escape" || (event.metaKey && event.key === "w")) {
       void invoke("close_pin");
     } else if (event.metaKey && event.key === "c") {

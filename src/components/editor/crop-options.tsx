@@ -2,6 +2,7 @@ import { FlipHorizontal2, RotateCw } from "lucide-react";
 
 import { Button } from "@/components/button";
 import { areaBetween, type Area, type Size } from "@/lib/area";
+import { frameOf, RATIOS } from "@/lib/editor/background";
 import {
   flip,
   rotate,
@@ -10,32 +11,43 @@ import {
   type Document,
 } from "@/lib/editor/document";
 
-const RATIOS = { "1:1": 1, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9, "9:16": 9 / 16 };
-
 /** An export is at most this wide or high. */
 const LARGEST = 16000;
 
 interface Props {
   document: Document;
+  /** Pixels per point of the capture. */
+  scale: number;
   ratio: number | null;
   onRatio: (ratio: number | null) => void;
   onChange: (document: Document) => void;
 }
 
-export function CropOptions({ document, ratio, onRatio, onChange }: Props) {
+export function CropOptions({
+  document,
+  scale,
+  ratio,
+  onRatio,
+  onChange,
+}: Props) {
   const visible = visibleArea(document);
+  const frame = frameOf(visible, document.background, scale);
   const output = {
-    width: Math.round(visible.width * document.outputScale),
-    height: Math.round(visible.height * document.outputScale),
+    width: Math.round(frame.width * document.outputScale),
+    height: Math.round(frame.height * document.outputScale),
   };
 
   function setRatio(next: number | null) {
     onRatio(next);
-    if (next) onChange({ ...document, crop: largestInside(visible, next, document.size) });
+    if (next)
+      onChange({
+        ...document,
+        crop: largestInside(visible, next, document.size),
+      });
   }
 
   function setScale(outputScale: number) {
-    const most = LARGEST / Math.max(visible.width, visible.height);
+    const most = LARGEST / Math.max(frame.width, frame.height);
     if (!(outputScale > 0)) return;
     onChange({ ...document, outputScale: Math.min(outputScale, most) });
   }
@@ -46,7 +58,9 @@ export function CropOptions({ document, ratio, onRatio, onChange }: Props) {
         aria-label="Aspect ratio"
         value={ratio ?? "free"}
         onChange={(event) =>
-          setRatio(event.target.value === "free" ? null : Number(event.target.value))
+          setRatio(
+            event.target.value === "free" ? null : Number(event.target.value),
+          )
         }
         className="h-7 rounded-md border border-input bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
@@ -78,13 +92,13 @@ export function CropOptions({ document, ratio, onRatio, onChange }: Props) {
         <NumberField
           label="Width"
           value={output.width}
-          onChange={(width) => setScale(width / visible.width)}
+          onChange={(width) => setScale(width / frame.width)}
         />
         ×
         <NumberField
           label="Height"
           value={output.height}
-          onChange={(height) => setScale(height / visible.height)}
+          onChange={(height) => setScale(height / frame.height)}
         />
         <NumberField
           label="Percent"

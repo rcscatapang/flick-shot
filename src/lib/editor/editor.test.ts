@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { DEFAULT_BACKGROUND } from "./background.ts";
 import {
   addAnnotation,
   counterNumber,
@@ -42,7 +43,10 @@ test("a redaction follows the content through a rotation and a flip", () => {
   ]);
   // The image itself turns the same way.
   assert.deepEqual(rotate(document).orientation, { turns: 1, flipped: false });
-  assert.deepEqual(flip(rotate(document)).orientation, { turns: 3, flipped: true });
+  assert.deepEqual(flip(rotate(document)).orientation, {
+    turns: 3,
+    flipped: true,
+  });
 });
 
 test("rotations and flips can be taken back", () => {
@@ -67,7 +71,11 @@ test("redacted pixels count from the crop and touch every part of the area", () 
   const document = {
     ...documentWith(
       { ...redaction, area: { x: 9.6, y: 20.2, width: 30, height: 5 } },
-      { ...redaction, id: 2, area: { x: 30.6, y: 20.8, width: 4.8, height: 5 } },
+      {
+        ...redaction,
+        id: 2,
+        area: { x: 30.6, y: 20.8, width: 4.8, height: 5 },
+      },
     ),
     crop: { x: 20, y: 10, width: 50, height: 40 },
   };
@@ -105,8 +113,14 @@ test("a click inside an outline goes to what is below it", () => {
   const outline: Annotation = { ...common, id: 1, kind: "rectangle", area };
   assert.equal(isHit(outline, { x: 50, y: 50 }, 1, 3), false);
   assert.equal(isHit(outline, { x: 99, y: 50 }, 1, 3), true);
-  assert.equal(isHit({ ...outline, kind: "filled" }, { x: 50, y: 50 }, 1, 3), true);
-  assert.equal(isHit({ ...outline, kind: "ellipse" }, { x: 2, y: 2 }, 1, 3), false);
+  assert.equal(
+    isHit({ ...outline, kind: "filled" }, { x: 50, y: 50 }, 1, 3),
+    true,
+  );
+  assert.equal(
+    isHit({ ...outline, kind: "ellipse" }, { x: 2, y: 2 }, 1, 3),
+    false,
+  );
 });
 
 test("a click finds a curved arrow on the curve, not on the straight line", () => {
@@ -136,7 +150,10 @@ test("mixed blocks are opaque and do not follow from the content alone", () => {
 });
 
 test("a saved document is read again, and a damaged one is refused", () => {
-  const document = rotate(documentWith(redaction));
+  const document = {
+    ...rotate(documentWith(redaction)),
+    background: DEFAULT_BACKGROUND,
+  };
   const image = { width: 100, height: 60 };
   assert.deepEqual(parseDocument(JSON.stringify(document), image), document);
 
@@ -146,8 +163,19 @@ test("a saved document is read again, and a damaged one is refused", () => {
     { orientation: { turns: 5, flipped: false } },
     { crop: { x: 0, y: 0, width: 61, height: 10 } },
     { outputScale: 0 },
+    { background: { ...DEFAULT_BACKGROUND, padding: 1e9 } },
+    {
+      background: {
+        ...DEFAULT_BACKGROUND,
+        fill: { kind: "color", color: "x" },
+      },
+    },
     { annotations: [{ ...redaction, kind: "unknown" }] },
-    { annotations: [{ ...redaction, area: { x: 0, y: 0, width: null, height: 1 } }] },
+    {
+      annotations: [
+        { ...redaction, area: { x: 0, y: 0, width: null, height: 1 } },
+      ],
+    },
     { annotations: [{ ...redaction, color: "url(x)" }] },
   ];
   for (const change of damaged) {
