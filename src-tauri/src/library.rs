@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::{
     capture::Capture,
+    flick_file::{self, About, Contents},
     picture::{Format, Picture, PictureError},
     store::{Store, StoreError},
 };
@@ -181,6 +182,52 @@ impl<'a> Library<'a> {
         self.find(id)
     }
 
+    /// Everything about a capture, for a Flick file.
+    pub fn contents(&self, id: i64) -> Result<Contents, LibraryError> {
+        let record = self.find(id)?;
+        let document = self.document(id)?;
+        let edited = match &document {
+            Some(_) => Some(fs::read(self.path(id).join(EDITED))?),
+            None => None,
+        };
+        Ok(Contents {
+            about: About {
+                version: flick_file::VERSION,
+                taken_at: record.taken_at,
+                mode: record.mode,
+                scale: record.scale,
+                redacted: record.redacted,
+            },
+            original: self.original_png(id)?,
+            edit: document.zip(edited),
+        })
+    }
+
+    /// Adds the capture from a Flick file as a new one.
+    pub fn import(&self, contents: &Contents) -> Result<Record, LibraryError> {
+        let About {
+            taken_at,
+            mode,
+            scale,
+            redacted,
+            ..
+        } = contents.about;
+        let capture = Capture {
+            picture: Picture::decode(&contents.original)?,
+            scale,
+            mode,
+        };
+        let edit = match &contents.edit {
+            Some((document, edited)) => Some((document, Picture::decode(edited)?)),
+            None => None,
+        };
+        let record = self.add(&capture, taken_at)?;
+        match edit {
+            Some((document, picture)) => self.save_edit(record.id, document, &picture, redacted),
+            None => Ok(record),
+        }
+    }
+
     /// The files go first. If that stops halfway, the row is still there and
     /// deleting can run again.
     pub fn delete(&self, id: i64) -> Result<(), LibraryError> {
@@ -214,7 +261,7 @@ fn read_record(row: &Row) -> rusqlite::Result<Record> {
 }
 
 /// Replaces the file in one step, so that a crash never leaves half an image.
-fn write(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+pub fn write(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     let temporary = folder.join(format!("{name}.part"));
     fs::write(&temporary, bytes)?;

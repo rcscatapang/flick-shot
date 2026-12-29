@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { message } from "@tauri-apps/plugin-dialog";
-import { Copy, Download, Redo2, Trash2, Undo2 } from "lucide-react";
+import { message, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { Copy, Download, FilePen, Redo2, Trash2, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/button";
 import { CropOptions } from "@/components/editor/crop-options";
@@ -130,6 +130,26 @@ export function Editor({ record, image, document: opened }: Props) {
       return `Saved to ${await invoke<string>("save_capture", { id: record.id })}`;
     });
 
+  /** Saves a file that can be edited again. */
+  const saveEditable = () =>
+    run(async () => {
+      if (redactedAreas(document).length > 0) {
+        const answer = await message(
+          "The file keeps the original image, so anyone who opens it can remove your redactions.",
+          { title: "Flick", kind: "warning", buttons: { ok: "Continue", cancel: "Cancel" } },
+        );
+        if (answer !== "Continue") return null;
+      }
+      const path = await saveDialog({
+        defaultPath: "Capture.flick",
+        filters: [{ name: "Flick file", extensions: ["flick"] }],
+      });
+      if (!path) return null;
+      await keep();
+      await invoke("save_flick_file", { id: record.id, path });
+      return `Saved to ${path}`;
+    });
+
   const done = () =>
     run(async () => {
       await keep();
@@ -188,7 +208,7 @@ export function Editor({ record, image, document: opened }: Props) {
   const commands: Record<string, (shift: boolean) => unknown> = {
     z: (shift) => setHistory(shift ? redo : undo),
     c: copy,
-    s: save,
+    s: (shift) => (shift ? saveEditable() : save()),
     enter: done,
     "=": () => setOwnZoom(Math.min(zoom * 1.25, 8 * actualSize)),
     "-": () => setOwnZoom(Math.max(zoom / 1.25, 0.02)),
@@ -233,6 +253,15 @@ export function Editor({ record, image, document: opened }: Props) {
         </Button>
         <Button title="Save (⌘S)" disabled={busy} onClick={() => void save()}>
           <Download /> Save
+        </Button>
+        <Button
+          className="w-7 px-0"
+          aria-label="Save an editable copy"
+          title="Save an editable copy (⇧⌘S)"
+          disabled={busy}
+          onClick={() => void saveEditable()}
+        >
+          <FilePen />
         </Button>
         <Button
           variant="primary"

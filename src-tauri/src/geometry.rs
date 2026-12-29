@@ -112,6 +112,13 @@ mod tests {
                 pixels(21, 0, 2, 2),
             ),
             (
+                "between two pixels",
+                rect(10.3, 10.2, 5.0, 5.0),
+                2.0,
+                retina,
+                pixels(21, 20, 10, 10),
+            ),
+            (
                 "past the right and bottom",
                 rect(1790.0, 1160.0, 50.0, 50.0),
                 2.0,

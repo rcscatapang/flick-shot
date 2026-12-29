@@ -5,6 +5,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Editor } from "@/components/editor/editor";
 import { createDocument, type Document } from "@/lib/editor/document";
 import { loadImage } from "@/lib/editor/images";
+import { parseDocument } from "@/lib/editor/parse";
 import type { CaptureRecord } from "@/lib/library";
 
 interface Loaded {
@@ -19,9 +20,10 @@ async function load(id: number): Promise<Loaded> {
     invoke<ArrayBuffer>("original_picture", { id }),
   ]);
   const image = await loadImage(URL.createObjectURL(new Blob([png])));
+  const size = { width: image.naturalWidth, height: image.naturalHeight };
   const document = opened.document
-    ? (JSON.parse(opened.document) as Document)
-    : createDocument({ width: image.naturalWidth, height: image.naturalHeight });
+    ? parseDocument(opened.document, size)
+    : createDocument(size);
   await Promise.all(
     document.annotations.map((annotation) =>
       annotation.kind === "image" ? loadImage(annotation.source) : null,

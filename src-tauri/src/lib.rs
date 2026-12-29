@@ -8,6 +8,7 @@ mod clipboard;
 mod countdown;
 mod editor;
 mod export;
+mod flick_file;
 mod geometry;
 mod library;
 mod output;
@@ -40,6 +41,7 @@ pub fn run() {
         .manage(countdown::Countdown::default())
         .manage(thumbnails::Thumbnails::default())
         .manage(pins::Pins::default())
+        .manage(flick_file::Waiting::default())
         .on_menu_event(|app, event| pins::on_menu_event(app, event.id.as_ref()))
         .invoke_handler(tauri::generate_handler![
             permission::has_screen_permission,
@@ -62,6 +64,8 @@ pub fn run() {
             editor::original_picture,
             editor::save_edit,
             editor::pick_color,
+            flick_file::save_flick_file,
+            flick_file::open_flick_file,
             pins::pin_capture,
             pins::move_pin,
             pins::resize_pin,
@@ -87,6 +91,7 @@ pub fn run() {
             thumbnails::prepare(app.handle())?;
             thumbnails::clear_drags(app.handle());
             shortcuts::register(app.handle());
+            flick_file::open_waiting(app.handle());
             if let Err(error) = settings::update_login_item(app.handle()) {
                 eprintln!("could not update the login item: {error}");
             }
@@ -100,8 +105,10 @@ pub fn run() {
 }
 
 fn on_run_event(app: &AppHandle, event: RunEvent) {
-    // The user opened the app again while it was running.
-    if let RunEvent::Reopen { .. } = event {
-        windows::show_main(app);
+    match event {
+        // The user opened the app again while it was running.
+        RunEvent::Reopen { .. } => windows::show_main(app),
+        RunEvent::Opened { urls } => flick_file::open_urls(app, &urls),
+        _ => {}
     }
 }

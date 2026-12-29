@@ -14,6 +14,7 @@ import {
 } from "./document.ts";
 import { isHit } from "./geometry.ts";
 import { record, redo, startHistory, undo } from "./history.ts";
+import { parseDocument } from "./parse.ts";
 import { mixBlocks } from "./redaction.ts";
 
 const common = { color: "#ff0000", size: 1 };
@@ -39,6 +40,9 @@ test("a redaction follows the content through a rotation and a flip", () => {
   assert.deepEqual(redactedAreas(flip(document)), [
     { x: 60, y: 20, width: 30, height: 5 },
   ]);
+  // The image itself turns the same way.
+  assert.deepEqual(rotate(document).orientation, { turns: 1, flipped: false });
+  assert.deepEqual(flip(rotate(document)).orientation, { turns: 3, flipped: true });
 });
 
 test("rotations and flips can be taken back", () => {
@@ -61,14 +65,15 @@ test("rotations and flips can be taken back", () => {
 
 test("redacted pixels count from the crop and touch every part of the area", () => {
   const document = {
-    ...documentWith({
-      ...redaction,
-      area: { x: 9.6, y: 20.2, width: 30, height: 5 },
-    }),
+    ...documentWith(
+      { ...redaction, area: { x: 9.6, y: 20.2, width: 30, height: 5 } },
+      { ...redaction, id: 2, area: { x: 30.6, y: 20.8, width: 4.8, height: 5 } },
+    ),
     crop: { x: 20, y: 10, width: 50, height: 40 },
   };
   assert.deepEqual(redactedAreas(document), [
     { x: 0, y: 10, width: 20, height: 6 },
+    { x: 10, y: 10, width: 6, height: 6 },
   ]);
 });
 
@@ -128,4 +133,25 @@ test("mixed blocks are opaque and do not follow from the content alone", () => {
   assert.ok(new Set(parts(0)).size > 1);
   assert.deepEqual(mixBlocks(pixels, 10, 10, 4, 1).blocks, first.blocks);
   assert.notDeepEqual(mixBlocks(pixels, 10, 10, 4, 2).blocks, first.blocks);
+});
+
+test("a saved document is read again, and a damaged one is refused", () => {
+  const document = rotate(documentWith(redaction));
+  const image = { width: 100, height: 60 };
+  assert.deepEqual(parseDocument(JSON.stringify(document), image), document);
+
+  const damaged: object[] = [
+    { version: 2 },
+    { size: { width: 100, height: 60 } },
+    { orientation: { turns: 5, flipped: false } },
+    { crop: { x: 0, y: 0, width: 61, height: 10 } },
+    { outputScale: 0 },
+    { annotations: [{ ...redaction, kind: "unknown" }] },
+    { annotations: [{ ...redaction, area: { x: 0, y: 0, width: null, height: 1 } }] },
+    { annotations: [{ ...redaction, color: "url(x)" }] },
+  ];
+  for (const change of damaged) {
+    const json = JSON.stringify({ ...document, ...change });
+    assert.throws(() => parseDocument(json, image), /damaged/, json);
+  }
 });
