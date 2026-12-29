@@ -18,6 +18,7 @@ mod permission;
 mod picture;
 mod pins;
 mod presets;
+mod quit;
 mod screen;
 mod scrolling;
 mod selection;
@@ -49,6 +50,7 @@ pub fn run() {
         .manage(pins::Pins::default())
         .manage(flick_file::Waiting::default())
         .manage(presets::Pending::default())
+        .manage(quit::Quitting::default())
         .on_menu_event(|app, event| pins::on_menu_event(app, event.id.as_ref()))
         .invoke_handler(tauri::generate_handler![
             permission::has_screen_permission,
@@ -83,6 +85,7 @@ pub fn run() {
             history::list_captures,
             history::delete_capture,
             history::delete_all_captures,
+            quit::stay_open,
             pins::pin_capture,
             pins::move_pin,
             pins::resize_pin,
@@ -107,6 +110,7 @@ pub fn run() {
             settings::load(app.handle())?;
             tray::create(app.handle())?;
             selection::prepare(app.handle())?;
+            quit::listen(app.handle());
             countdown::prepare(app.handle())?;
             thumbnails::prepare(app.handle())?;
             shortcuts::register(app.handle());

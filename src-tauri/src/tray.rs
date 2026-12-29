@@ -9,6 +9,7 @@ use tauri::{
 
 use crate::{
     pins,
+    quit::{self, End},
     selection::{self, Tool},
     thumbnails, windows,
 };
@@ -58,7 +59,7 @@ fn on_menu_event(app: &AppHandle<Wry>, id: &str) {
         "unlock-pins" => pins::unlock_all(app),
         "close-pins" => pins::close_all(app),
         "open" => windows::show_main(app),
-        "quit" => app.exit(0),
+        "quit" => quit::start(app, End::Quit),
         _ => {}
     }
 }

@@ -86,6 +86,7 @@ export function Editor({ record, image, document: opened }: Props) {
       : frameOf(visibleArea(document), document.background, scale);
   const actualSize = 1 / scale;
   const [ownZoom, setOwnZoom] = useState<number | null>(null);
+  const asking = useRef(false);
   const fit = Math.min(
     room.width / visible.width,
     room.height / visible.height,
@@ -122,13 +123,16 @@ export function Editor({ record, image, document: opened }: Props) {
     setSaved(document);
   }
 
-  async function run(action: () => Promise<string | null>) {
-    if (busy) return;
+  /** Returns whether the action worked. */
+  async function run(action: () => Promise<string | null>): Promise<boolean> {
+    if (busy) return false;
     setBusy(true);
     try {
       setNotice(await action());
+      return true;
     } catch (reason) {
       setNotice(String(reason));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -186,12 +190,17 @@ export function Editor({ record, image, document: opened }: Props) {
     });
 
   const onClose = useEffectEvent(async () => {
-    const answer = await message("Do you want to keep your changes?", {
-      title: "Flick",
+    if (asking.current) return;
+    asking.current = true;
+    const answer = await message("They are lost if you discard them.", {
+      title: "Do you want to keep your changes?",
       buttons: { yes: "Keep", no: "Discard", cancel: "Cancel" },
     });
-    if (answer === "Keep") await done();
-    if (answer === "Discard") await getCurrentWebviewWindow().destroy();
+    asking.current = false;
+    if (answer === "Discard") return getCurrentWebviewWindow().destroy();
+    const closed = answer === "Keep" && (await done());
+    // Quitting Flick asks this too, and must not go on while a change is here.
+    if (!closed) await invoke("stay_open");
   });
   const isChanged = useEffectEvent(() => document !== saved);
   useEffect(() => {

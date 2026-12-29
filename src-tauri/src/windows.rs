@@ -2,7 +2,7 @@
 
 use tauri::{ActivationPolicy, AppHandle, Manager, Window, WindowEvent};
 
-use crate::{editor, history};
+use crate::{editor, history, quit};
 
 const MAIN: &str = "main";
 
@@ -37,6 +37,7 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
         WindowEvent::Destroyed => {
             hide_dock_icon_if_unused(window);
             release_capture(window);
+            quit::go_on(window.app_handle(), window.label());
         }
         _ => {}
     }

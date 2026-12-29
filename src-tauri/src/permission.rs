@@ -4,7 +4,10 @@ use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{ns_string, NSURL};
 use tauri::AppHandle;
 
-use crate::screen;
+use crate::{
+    quit::{self, End},
+    screen,
+};
 
 #[tauri::command]
 pub fn has_screen_permission() -> bool {
@@ -27,5 +30,5 @@ pub fn request_screen_permission() {
 /// macOS gives a new permission to an app only when it starts.
 #[tauri::command]
 pub fn restart(app: AppHandle) {
-    app.restart();
+    quit::start(&app, End::Restart);
 }
