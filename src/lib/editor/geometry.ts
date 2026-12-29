@@ -136,9 +136,13 @@ export function isHit(
   }
 }
 
+/** How far along a side a handle is, from 0 to 1. */
+function along(name: Handle, low: string, high: string): number {
+  if (name.includes(low)) return 0;
+  return name.includes(high) ? 1 : 0.5;
+}
+
 export function areaHandles(area: Area): { name: Handle; at: Point }[] {
-  const along = (name: string, low: string, high: string) =>
-    name.includes(low) ? 0 : name.includes(high) ? 1 : 0.5;
   return HANDLES.map((name) => ({
     name,
     at: {

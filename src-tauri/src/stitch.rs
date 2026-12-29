@@ -206,13 +206,7 @@ impl Marks {
         let rows: Vec<_> = picture
             .bytes
             .chunks_exact(picture.width * 4)
-            .map(|row| {
-                let mut hashes = [0; COLUMNS];
-                for (hash, pixels) in hashes.iter_mut().zip(row[..compared * 4].chunks(column)) {
-                    *hash = hash_of(pixels);
-                }
-                hashes
-            })
+            .map(|row| hashes_of(&row[..compared * 4], column))
             .collect();
         let changes = std::iter::once(0)
             .chain(rows.windows(2).map(|pair| !same(&pair[0], &pair[1])))
@@ -221,19 +215,32 @@ impl Marks {
     }
 }
 
+/// One hash for each `column` bytes of a row.
+fn hashes_of(row: &[u8], column: usize) -> [u64; COLUMNS] {
+    let mut hashes = [0; COLUMNS];
+    for (hash, pixels) in hashes.iter_mut().zip(row.chunks(column)) {
+        *hash = hash_of(pixels);
+    }
+    hashes
+}
+
 fn hash_of(pixels: &[u8]) -> u64 {
     let (pixels, _) = pixels.as_chunks::<4>();
-    pixels.iter().fold(0, |hash: u64, pixel| {
-        (hash.rotate_left(5) ^ u64::from(u32::from_ne_bytes(*pixel)))
-            .wrapping_mul(0x517c_c1b7_2722_0a95)
-    })
+    let mut hash: u64 = 0;
+    for pixel in pixels {
+        let value = u64::from(u32::from_ne_bytes(*pixel));
+        hash = (hash.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    hash
 }
 
 /// One bit for each column that is the same.
 fn same(a: &[u64; COLUMNS], b: &[u64; COLUMNS]) -> u16 {
-    (0..COLUMNS).fold(0, |bits, column| {
-        bits | (u16::from(a[column] == b[column]) << column)
-    })
+    let mut bits = 0;
+    for column in 0..COLUMNS {
+        bits |= u16::from(a[column] == b[column]) << column;
+    }
+    bits
 }
 
 struct Shift {

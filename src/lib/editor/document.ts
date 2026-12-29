@@ -117,7 +117,8 @@ export function counterNumber(document: Document, id: number): number {
 
 type Move = (point: Point) => Point;
 
-export function moveArea(area: Area, move: Move): Area {
+/** The area between the new places of two corners. */
+function mapArea(area: Area, move: Move): Area {
   const a = move(area);
   const b = move({ x: area.x + area.width, y: area.y + area.height });
   return {
@@ -156,7 +157,7 @@ export function moveAnnotation(annotation: Annotation, move: Move): Annotation {
       return { ...annotation, area };
     }
     default:
-      return { ...annotation, area: moveArea(annotation.area, move) };
+      return { ...annotation, area: mapArea(annotation.area, move) };
   }
 }
 
@@ -166,17 +167,18 @@ function reorient(
   move: Move,
   change: (orientation: Orientation) => Orientation,
 ): Document {
+  const annotations: Annotation[] = [];
+  for (const annotation of document.annotations) {
+    const moved = moveAnnotation(annotation, move);
+    if (moved.kind === "image") moved.orientation = change(moved.orientation);
+    annotations.push(moved);
+  }
   return {
     ...document,
     size,
     orientation: change(document.orientation),
-    crop: document.crop && moveArea(document.crop, move),
-    annotations: document.annotations.map((annotation) => {
-      const moved = moveAnnotation(annotation, move);
-      return moved.kind === "image"
-        ? { ...moved, orientation: change(moved.orientation) }
-        : moved;
-    }),
+    crop: document.crop && mapArea(document.crop, move),
+    annotations,
   };
 }
 

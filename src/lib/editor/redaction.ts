@@ -14,7 +14,7 @@ export function mixBlocks(
 ) {
   const columns = Math.ceil(width / block);
   const rows = Math.ceil(height / block);
-  const random = randomFrom(seed);
+  let state = seed;
   const blocks = new Uint8ClampedArray(columns * rows * 4);
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {
@@ -31,7 +31,8 @@ export function mixBlocks(
         }
       }
       const index = (row * columns + column) * 4;
-      const noise = (random() * 2 - 1) * NOISE;
+      state = (state + 0x6d2b79f5) | 0;
+      const noise = (randomOf(state) * 2 - 1) * NOISE;
       for (let part = 0; part < 3; part++) {
         blocks[index + part] = sum[part] / count + noise;
       }
@@ -41,13 +42,9 @@ export function mixBlocks(
   return { blocks, columns, rows };
 }
 
-/** Mulberry32: the same seed always gives the same values, from 0 to 1. */
-function randomFrom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let value = Math.imul(state ^ (state >>> 15), 1 | state);
-    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-    return ((value ^ (value >>> 14)) >>> 0) / 2 ** 32;
-  };
+/** Mulberry32: the same state always gives the same value, from 0 to 1. */
+function randomOf(state: number): number {
+  let value = Math.imul(state ^ (state >>> 15), 1 | state);
+  value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+  return ((value ^ (value >>> 14)) >>> 0) / 2 ** 32;
 }
