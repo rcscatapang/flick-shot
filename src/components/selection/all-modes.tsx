@@ -1,22 +1,24 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { AppWindow, Monitor, Scan } from "lucide-react";
 
+import { Icon } from "@/components/icon";
 import { AreaEditor } from "@/components/selection/area-editor";
 import { AreaPicker } from "@/components/selection/area-picker";
 import { WindowPicker } from "@/components/selection/window-picker";
-import { resizeArea, resizeTo, type Area } from "@/lib/area";
+import {
+  centeredArea,
+  moveArea,
+  resizeArea,
+  resizeTo,
+  type Area,
+  type Size,
+} from "@/lib/area";
+import { RATIOS as FIXED_RATIOS } from "@/lib/editor/background";
+import { ARROWS } from "@/lib/keys";
 import { displaySize, type OnCapture, type Session } from "@/lib/selection";
 import { cn } from "@/lib/utils";
 
 const DELAYS = [0, 3, 5, 10];
-const RATIOS = {
-  Free: null,
-  "1:1": 1,
-  "4:3": 4 / 3,
-  "3:2": 3 / 2,
-  "16:9": 16 / 9,
-  "9:16": 9 / 16,
-};
+const RATIOS = { Free: null, ...FIXED_RATIOS };
 type Ratio = keyof typeof RATIOS;
 
 interface Props {
@@ -32,13 +34,26 @@ export function AllModes({ session, onCapture }: Props) {
   const [ratio, setRatio] = useState<Ratio>("Free");
   const [active, setActive] = useState(session.pointer !== null);
 
-  const captureOnEnter = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "Enter") return;
-    if (mode === "area" && area) onCapture({ kind: "area", area }, delay);
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const { target } = event;
+    // A control in the toolbar uses the same keys.
+    if (
+      target instanceof HTMLButtonElement ||
+      target instanceof HTMLSelectElement ||
+      target instanceof HTMLInputElement
+    )
+      return;
+    if (mode !== "area" || !area) return;
+    if (event.key === "Enter") onCapture({ kind: "area", area }, delay);
+    const arrow = ARROWS[event.key];
+    if (!arrow) return;
+    const distance = (event.shiftKey ? 10 : 1) / session.scale;
+    const by = { x: arrow[0] * distance, y: arrow[1] * distance };
+    setArea(moveArea(area, by, displaySize()));
   });
   useEffect(() => {
-    window.addEventListener("keydown", captureOnEnter);
-    return () => window.removeEventListener("keydown", captureOnEnter);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   function lockRatio(next: Ratio) {
@@ -88,29 +103,31 @@ export function AllModes({ session, onCapture }: Props) {
         <div
           role="toolbar"
           aria-label="Capture"
-          className="absolute bottom-24 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-white/15 bg-neutral-900/95 p-1.5 text-sm text-white shadow-2xl"
+          className={cn(
+            "absolute left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-neutral-800 p-1.5 text-white shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.25),0_8px_30px_rgb(0_0_0/0.4)]",
+            mode === "area" && area && isBetterAtTop(area)
+              ? "top-24"
+              : "bottom-24",
+          )}
           onPointerDown={(event) => event.stopPropagation()}
         >
           <ModeButton
             label="Area"
             pressed={mode === "area"}
             onClick={() => setMode("area")}
-          >
-            <Scan />
-          </ModeButton>
+            icon="rectangle.dashed"
+          />
           <ModeButton
             label="Window"
             pressed={mode === "window"}
             onClick={() => setMode("window")}
-          >
-            <AppWindow />
-          </ModeButton>
+            icon="macwindow"
+          />
           <ModeButton
             label="Fullscreen"
             onClick={() => onCapture({ kind: "fullscreen" }, delay)}
-          >
-            <Monitor />
-          </ModeButton>
+            icon="display"
+          />
           <Divider />
           <Choice
             label="Timer"
@@ -134,6 +151,17 @@ export function AllModes({ session, onCapture }: Props) {
                   <option key={name}>{name}</option>
                 ))}
               </Choice>
+              {!area && (
+                <button
+                  type="button"
+                  className="h-8 rounded-full px-3 hover:bg-white/10"
+                  onClick={() =>
+                    setArea(centeredArea(displaySize(), RATIOS[ratio]))
+                  }
+                >
+                  Center an area
+                </button>
+              )}
               {area && (
                 <>
                   <SizeFields
@@ -144,7 +172,7 @@ export function AllModes({ session, onCapture }: Props) {
                   />
                   <button
                     type="button"
-                    className="ml-1 h-8 rounded-lg bg-primary px-3 font-medium text-primary-foreground hover:bg-primary/90"
+                    className="ml-1 h-8 rounded-full bg-primary px-4 font-medium text-primary-foreground active:brightness-90"
                     onClick={() => onCapture({ kind: "area", area }, delay)}
                   >
                     Capture
@@ -159,6 +187,16 @@ export function AllModes({ session, onCapture }: Props) {
   );
 }
 
+/** Whether the toolbar covers the area at the bottom, but not at the top. */
+function isBetterAtTop({ y, height }: Area): boolean {
+  /** How far the toolbar is from the edge at its nearest and farthest point. */
+  const [near, far] = [88, 152];
+  const { height: display } = displaySize();
+  const coversBottom = y < display - near && y + height > display - far;
+  const coversTop = y < far && y + height > near;
+  return coversBottom && !coversTop;
+}
+
 function Divider() {
   return <div className="mx-1 h-5 w-px bg-white/15" />;
 }
@@ -166,22 +204,22 @@ function Divider() {
 interface ModeButtonProps {
   label: string;
   pressed?: boolean;
+  icon: string;
   onClick: () => void;
-  children: React.ReactNode;
 }
 
-function ModeButton({ label, pressed, onClick, children }: ModeButtonProps) {
+function ModeButton({ label, pressed, icon, onClick }: ModeButtonProps) {
   return (
     <button
       type="button"
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        "flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10 [&_svg]:size-4",
+        "flex h-8 items-center gap-2 rounded-full px-3 hover:bg-white/10",
         pressed && "bg-white/20",
       )}
     >
-      {children}
+      <Icon name={icon} size={14} />
       {label}
     </button>
   );
@@ -196,14 +234,21 @@ interface ChoiceProps {
 
 function Choice({ label, value, onChange, children }: ChoiceProps) {
   return (
-    <select
-      aria-label={label}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className="h-8 appearance-none rounded-lg bg-transparent px-2.5 hover:bg-white/10"
-    >
-      {children}
-    </select>
+    <span className="relative flex items-center">
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-8 cursor-default appearance-none rounded-full bg-transparent pr-7 pl-3 hover:bg-white/10"
+      >
+        {children}
+      </select>
+      <Icon
+        name="chevron.up.chevron.down"
+        size={9}
+        className="pointer-events-none absolute right-2.5 text-white/60"
+      />
+    </span>
   );
 }
 
@@ -216,10 +261,18 @@ interface SizeFieldsProps {
 
 /** In pixels, because that is the size of the picture. */
 function SizeFields({ area, scale, ratio, onChange }: SizeFieldsProps) {
-  function change(size: { width?: number; height?: number }) {
-    const width = size.width ?? (ratio ? size.height! * ratio : area.width);
-    const height = size.height ?? (ratio ? size.width! / ratio : area.height);
-    onChange(resizeTo(area, { width, height }, displaySize()));
+  function setWidth(width: number) {
+    const height = ratio ? width / ratio : area.height;
+    resize({ width, height });
+  }
+
+  function setHeight(height: number) {
+    const width = ratio ? height * ratio : area.width;
+    resize({ width, height });
+  }
+
+  function resize(size: Size) {
+    onChange(resizeTo(area, size, displaySize(), ratio !== null));
   }
 
   return (
@@ -227,13 +280,13 @@ function SizeFields({ area, scale, ratio, onChange }: SizeFieldsProps) {
       <PixelField
         label="Width"
         value={Math.round(area.width * scale)}
-        onChange={(pixels) => change({ width: pixels / scale })}
+        onChange={(pixels) => setWidth(pixels / scale)}
       />
       ×
       <PixelField
         label="Height"
         value={Math.round(area.height * scale)}
-        onChange={(pixels) => change({ height: pixels / scale })}
+        onChange={(pixels) => setHeight(pixels / scale)}
       />
     </div>
   );
@@ -267,7 +320,7 @@ function PixelField({ label, value, onChange }: PixelFieldProps) {
         event.stopPropagation();
         apply();
       }}
-      className="h-8 w-14 rounded-lg bg-white/10 text-center text-white tabular-nums outline-none focus:ring-2 focus:ring-ring"
+      className="h-8 w-14 rounded-full bg-white/10 text-center text-white tabular-nums outline-none focus:ring-2 focus:ring-ring"
     />
   );
 }

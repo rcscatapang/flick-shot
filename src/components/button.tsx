@@ -3,9 +3,10 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 const VARIANTS = {
-  primary: "bg-primary text-primary-foreground hover:bg-primary/90",
-  secondary: "border border-input bg-background hover:bg-accent",
-  ghost: "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+  primary:
+    "bg-primary text-primary-foreground active:brightness-90 behind:bg-fill behind:text-foreground",
+  secondary: "bg-fill active:bg-fill-strong",
+  ghost: "hover:bg-fill active:bg-fill-strong",
 };
 
 interface Props extends ComponentProps<"button"> {
@@ -17,7 +18,7 @@ export function Button({ variant = "secondary", className, ...props }: Props) {
     <button
       type="button"
       className={cn(
-        "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+        "inline-flex h-7 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm whitespace-nowrap outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-35",
         VARIANTS[variant],
         className,
       )}

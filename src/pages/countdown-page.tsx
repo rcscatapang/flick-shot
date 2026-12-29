@@ -13,7 +13,7 @@ export default function CountdownPage() {
       type="button"
       aria-label="Cancel the timer"
       onClick={() => void invoke("cancel_countdown")}
-      className="flex size-full h-screen items-center justify-center rounded-full border border-white/20 bg-neutral-900/90 text-5xl font-semibold text-white tabular-nums"
+      className="flex size-full h-screen items-center justify-center rounded-full font-rounded text-5xl font-semibold tabular-nums"
     >
       {seconds}
     </button>

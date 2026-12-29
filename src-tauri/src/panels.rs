@@ -1,6 +1,10 @@
 //! Windows that take clicks and keys while another app stays in front.
 
-use tauri::{utils::config::BackgroundThrottlingPolicy, AppHandle, WebviewUrl};
+use tauri::{
+    utils::config::{BackgroundThrottlingPolicy, WindowEffectsConfig},
+    window::{Effect, EffectState, EffectsBuilder},
+    AppHandle, WebviewUrl,
+};
 use tauri_nspanel::{
     tauri_panel, CollectionBehavior, FromWindow, ManagerExt, PanelBuilder, PanelHandle, PanelLevel,
     StyleMask,
@@ -22,6 +26,17 @@ tauri_panel! {
             is_floating_panel: true
         }
     })
+}
+
+/// The material of a panel with controls. Before macOS 26 there is no glass, and
+/// the second effect takes its place.
+pub fn glass(radius: f64) -> WindowEffectsConfig {
+    EffectsBuilder::new()
+        .effects([Effect::LiquidGlassRegular, Effect::Popover])
+        // A panel is never the active window.
+        .state(EffectState::Active)
+        .radius(radius)
+        .build()
 }
 
 /// Creates a hidden, transparent panel, or returns the one with this label.

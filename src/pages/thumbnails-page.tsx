@@ -7,20 +7,29 @@ import { usePresets } from "@/hooks/use-presets";
 import { TextCard } from "@/components/thumbnails/text-card";
 import { useSettings } from "@/hooks/use-settings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
+import type { Point } from "@/lib/area";
 import type { Card } from "@/lib/library";
 import { nextPaint } from "@/lib/next-paint";
+import { point } from "@/lib/pointed";
+import { cn } from "@/lib/utils";
 
 /** In points. */
 const WIDTHS = { small: 170, medium: 210, large: 290 };
+/** The space around the cards, which holds their shadows. */
+const MARGIN = 16;
 
 export default function ThumbnailsPage() {
   const [cards, setCards] = useState<Card[]>([]);
   const settings = useSettings();
+  const page = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  const isReady = settings !== null;
   usePresets();
   const newest = cards.at(-1)?.key;
 
   useTauriEvent<Card[]>("thumbnails-changed", setCards);
+  useTauriEvent<Point | null>("thumbnails-pointer", point);
   useEffect(() => {
     void invoke<Card[]>("thumbnails").then(setCards);
   }, []);
@@ -42,6 +51,21 @@ export default function ThumbnailsPage() {
     };
   }, [cards, settings]);
 
+  // A card can also grow later, such as when it shows an error. A hidden page
+  // has no cards, and the effect above hides it.
+  useEffect(() => {
+    if (!isReady || !page.current || !list.current) return;
+    const [outer, inner] = [page.current, list.current];
+    const observer = new ResizeObserver(() => {
+      const { width, height } = inner.getBoundingClientRect();
+      setScrolls(height > outer.clientHeight + 1);
+      if (height > 0) void invoke("fit_thumbnails", { width, height });
+    });
+    observer.observe(outer);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [isReady]);
+
   useEffect(() => {
     if (newest === undefined) return;
     document.getElementById(`card-${newest}`)?.scrollIntoView();
@@ -55,12 +79,27 @@ export default function ThumbnailsPage() {
   const ordered = fromTop ? [...cards].reverse() : cards;
 
   return (
-    <main className="h-screen overflow-y-auto [scrollbar-width:none]">
-      <div ref={list} className="flex flex-col gap-2" style={{ width }}>
+    <main
+      ref={page}
+      className={cn(
+        "h-screen overflow-y-auto [scrollbar-width:none]",
+        // Shows that there are more cards on the side of the old ones.
+        scrolls && (fromTop ? "mask-b-from-90%" : "mask-t-from-90%"),
+      )}
+    >
+      <div
+        ref={list}
+        className={cn("flex flex-col gap-3", cards.length === 0 && "hidden")}
+        style={{ width: width + 2 * MARGIN, padding: MARGIN }}
+      >
         {ordered.map((card) => {
           const close = () => void invoke("close_thumbnail", { key: card.key });
           return (
-            <div key={card.key} id={`card-${card.key}`}>
+            <div
+              key={card.key}
+              id={`card-${card.key}`}
+              className="rounded-xl shadow-[0_3px_12px_rgb(0_0_0/0.3)] transition duration-200 ease-out motion-reduce:transition-none starting:scale-95 starting:opacity-0"
+            >
               {card.kind === "capture" && (
                 <CaptureCard
                   record={card.record}
@@ -70,7 +109,11 @@ export default function ThumbnailsPage() {
                 />
               )}
               {card.kind === "notice" && (
-                <NoticeCard text={card.text} onClose={close} />
+                <NoticeCard
+                  text={card.text}
+                  passing={card.passing}
+                  onClose={close}
+                />
               )}
               {card.kind === "text" && (
                 <TextCard

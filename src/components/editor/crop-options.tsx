@@ -1,6 +1,6 @@
-import { FlipHorizontal2, RotateCw } from "lucide-react";
-
 import { Button } from "@/components/button";
+import { Icon } from "@/components/icon";
+import { Select } from "@/components/select";
 import { areaBetween, type Area, type Size } from "@/lib/area";
 import { frameOf, RATIOS } from "@/lib/editor/background";
 import {
@@ -10,9 +10,6 @@ import {
   wholePixels,
   type Document,
 } from "@/lib/editor/document";
-
-/** An export is at most this wide or high. */
-const LARGEST = 16000;
 
 interface Props {
   document: Document;
@@ -46,15 +43,15 @@ export function CropOptions({
       });
   }
 
+  /** A larger picture would have no more detail. */
   function setScale(outputScale: number) {
-    const most = LARGEST / Math.max(frame.width, frame.height);
     if (!(outputScale > 0)) return;
-    onChange({ ...document, outputScale: Math.min(outputScale, most) });
+    onChange({ ...document, outputScale: Math.min(outputScale, 1) });
   }
 
   return (
-    <div className="flex items-center gap-3 text-xs">
-      <select
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <Select
         aria-label="Aspect ratio"
         value={ratio ?? "free"}
         onChange={(event) =>
@@ -62,7 +59,6 @@ export function CropOptions({
             event.target.value === "free" ? null : Number(event.target.value),
           )
         }
-        className="h-7 rounded-md border border-input bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <option value="free">Any ratio</option>
         {Object.entries(RATIOS).map(([name, value]) => (
@@ -70,14 +66,14 @@ export function CropOptions({
             {name}
           </option>
         ))}
-      </select>
+      </Select>
       <Button
         aria-label="Turn clockwise"
         title="Turn clockwise"
         className="w-7 px-0"
         onClick={() => onChange(rotate(document))}
       >
-        <RotateCw />
+        <Icon name="rotate.right" />
       </Button>
       <Button
         aria-label="Mirror"
@@ -85,7 +81,10 @@ export function CropOptions({
         className="w-7 px-0"
         onClick={() => onChange(flip(document))}
       >
-        <FlipHorizontal2 />
+        <Icon
+          name="arrow.left.and.right.righttriangle.left.righttriangle.right"
+          size={12}
+        />
       </Button>
       <span className="flex items-center gap-1.5 text-muted-foreground">
         Export
@@ -154,9 +153,11 @@ function NumberField({ label, value, onChange }: NumberFieldProps) {
       }}
       onBlur={(event) => {
         const next = event.target.valueAsNumber;
+        // If the number is refused, no new value comes to replace it.
+        event.target.value = String(value);
         if (next !== value) onChange(next);
       }}
-      className="h-7 w-16 rounded-md border border-input bg-background px-2 text-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="h-7 w-15 [appearance:textfield] rounded-full bg-fill text-center text-foreground tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-inner-spin-button]:appearance-none"
     />
   );
 }

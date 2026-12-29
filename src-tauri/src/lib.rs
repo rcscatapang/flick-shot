@@ -13,6 +13,7 @@ mod geometry;
 mod history;
 mod instance;
 mod library;
+mod menu;
 mod output;
 mod panels;
 mod permission;
@@ -27,6 +28,7 @@ mod settings;
 mod shortcuts;
 mod stitch;
 mod store;
+mod symbols;
 mod text;
 mod thumbnails;
 mod tray;
@@ -55,7 +57,12 @@ pub fn run() {
         .manage(flick_file::Waiting::default())
         .manage(presets::Pending::default())
         .manage(quit::Quitting::default())
-        .on_menu_event(|app, event| pins::on_menu_event(app, event.id.as_ref()))
+        .register_uri_scheme_protocol(symbols::SCHEME, symbols::respond)
+        .menu(menu::create)
+        .on_menu_event(|app, event| {
+            menu::on_event(app, event.id.as_ref());
+            pins::on_menu_event(app, event.id.as_ref());
+        })
         .invoke_handler(tauri::generate_handler![
             permission::has_screen_permission,
             permission::request_screen_permission,
@@ -83,7 +90,6 @@ pub fn run() {
             editor::pick_color,
             editor::background_image,
             flick_file::save_flick_file,
-            flick_file::open_flick_file,
             presets::preset_applied,
             history::list_captures,
             history::delete_capture,
@@ -100,12 +106,11 @@ pub fn run() {
             text::copy_capture_text,
             text::copy_text,
             text::open_link,
+            windows::open_settings,
             thumbnails::thumbnails,
             thumbnails::close_thumbnail,
             thumbnails::fit_thumbnails,
             thumbnails::capture_preview,
-            thumbnails::pointer_on_thumbnails,
-            thumbnails::prepare_drag,
             thumbnails::drag_capture,
         ])
         .setup(|app| {
@@ -117,6 +122,7 @@ pub fn run() {
             quit::listen(app.handle());
             countdown::prepare(app.handle())?;
             thumbnails::prepare(app.handle())?;
+            thumbnails::follow_pointer(app.handle());
             shortcuts::register(app.handle());
             flick_file::open_waiting(app.handle());
             clean_up(app.handle());

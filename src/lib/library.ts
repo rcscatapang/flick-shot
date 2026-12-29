@@ -17,11 +17,24 @@ export interface CaptureRecord {
   redacted: boolean;
 }
 
-export const MODE_NAMES: Record<Mode, string> = {
-  area: "Area",
-  window: "Window",
+/** What the library shows. */
+export type Kinds = Mode | "all";
+
+export const KIND_NAMES: Record<Kinds, string> = {
+  all: "All Captures",
+  area: "Areas",
+  window: "Windows",
   fullscreen: "Fullscreen",
   scrolling: "Scrolling",
+};
+
+/** SF Symbols. */
+export const KIND_ICONS: Record<Kinds, string> = {
+  all: "photo.on.rectangle",
+  area: "rectangle.dashed",
+  window: "macwindow",
+  fullscreen: "display",
+  scrolling: "scroll",
 };
 
 /** What was read in a picture. */
@@ -33,5 +46,11 @@ export interface Found {
 
 export type Card =
   | { kind: "capture"; key: number; record: CaptureRecord }
-  | { kind: "notice"; key: number; text: string }
+  | {
+      kind: "notice";
+      key: number;
+      text: string;
+      /** Closes by itself. */
+      passing: boolean;
+    }
   | { kind: "text"; key: number; found: Found; copied: string };

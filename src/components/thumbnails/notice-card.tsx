@@ -1,33 +1,36 @@
-import { X } from "lucide-react";
-
+import { Icon } from "@/components/icon";
+import { SmallButton } from "@/components/thumbnails/small-button";
 import { useAutoClose } from "@/components/thumbnails/use-auto-close";
+import { cn } from "@/lib/utils";
 
-/** A notice has nothing to use later, so it always closes by itself. */
 const SECONDS = 10;
 
-export function NoticeCard({
-  text,
-  onClose,
-}: {
+interface Props {
   text: string;
+  /** Closes by itself. An error stays, because a person can be away. */
+  passing: boolean;
   onClose: () => void;
-}) {
-  useAutoClose(SECONDS, false, onClose);
+}
+
+export function NoticeCard({ text, passing, onClose }: Props) {
+  useAutoClose(passing ? SECONDS : null, false, onClose);
 
   return (
     <article
+      data-card
       role="alert"
-      className="flex items-start gap-1 rounded-lg border bg-popover p-2 text-xs text-popover-foreground"
+      className="flex items-start gap-2 rounded-xl bg-popover p-2 pl-2.5 text-xs text-popover-foreground shadow-[inset_0_0_0_0.5px_var(--border)]"
     >
-      <p className="min-w-0 flex-1 py-0.5 break-words">{text}</p>
-      <button
-        type="button"
-        aria-label="Close"
-        onClick={onClose}
-        className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent [&_svg]:size-3.5"
-      >
-        <X />
-      </button>
+      <Icon
+        name={passing ? "info.circle.fill" : "exclamationmark.triangle.fill"}
+        size={13}
+        className={cn(
+          "relative top-1",
+          passing ? "text-primary" : "text-amber-500",
+        )}
+      />
+      <p className="min-w-0 flex-1 py-1 wrap-anywhere">{text}</p>
+      <SmallButton icon="xmark" label="Close" onClick={onClose} />
     </article>
   );
 }

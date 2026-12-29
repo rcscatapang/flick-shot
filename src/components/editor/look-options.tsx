@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Pipette } from "lucide-react";
 
 import { Button } from "@/components/button";
+import { Icon } from "@/components/icon";
+import { Options } from "@/components/options";
 import { cn } from "@/lib/utils";
 import type { Kind } from "@/lib/editor/document";
 import { COLORS, saveColors, savedColors, type Look } from "@/lib/editor/tools";
@@ -51,7 +52,7 @@ export function LookOptions({ kind, look, onChange, onError }: Props) {
   }
 
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
       {kind === "text" && (
         <Options
           label="Text style"
@@ -72,7 +73,7 @@ export function LookOptions({ kind, look, onChange, onError }: Props) {
         <div
           role="group"
           aria-label="Color"
-          className="flex items-center gap-1"
+          className="flex flex-wrap items-center gap-1.5"
         >
           {COLORS.map((color) => (
             <Swatch
@@ -88,7 +89,7 @@ export function LookOptions({ kind, look, onChange, onError }: Props) {
               key={color}
               color={color}
               chosen={color === look.color}
-              hint="Right-click to remove"
+              hint="Right-click or press Delete to remove"
               onClick={() => onChange({ color })}
               onRemove={() => forget(color)}
             />
@@ -100,7 +101,7 @@ export function LookOptions({ kind, look, onChange, onError }: Props) {
             title="Pick a color from the screen"
             onClick={() => void pick()}
           >
-            <Pipette />
+            <Icon name="eyedropper" />
           </Button>
         </div>
       )}
@@ -136,48 +137,18 @@ function Swatch({ color, chosen, hint, onClick, onRemove }: SwatchProps) {
         event.preventDefault();
         onRemove?.();
       }}
+      onKeyDown={(event) => {
+        if (!onRemove) return;
+        if (event.key !== "Delete" && event.key !== "Backspace") return;
+        // The same keys delete the selected annotation.
+        event.stopPropagation();
+        onRemove();
+      }}
       className={cn(
-        "size-5 rounded-full border border-black/15 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-white/25",
+        "size-4.5 rounded-full shadow-[inset_0_0_0_0.5px_rgb(128_128_128/0.6)] outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
         chosen && "ring-2 ring-primary ring-offset-2 ring-offset-background",
       )}
       style={{ background: color }}
     />
-  );
-}
-
-interface OptionsProps<T extends string> {
-  label: string;
-  value: T;
-  options: Record<T, string>;
-  onChange: (value: T) => void;
-}
-
-export function Options<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: OptionsProps<T>) {
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex rounded-md border p-0.5"
-    >
-      {Object.entries<string>(options).map(([name, text]) => (
-        <button
-          key={name}
-          type="button"
-          aria-pressed={name === value}
-          onClick={() => onChange(name as T)}
-          className={cn(
-            "h-6 rounded-sm px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            name === value ? "bg-accent font-medium" : "text-muted-foreground",
-          )}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
   );
 }

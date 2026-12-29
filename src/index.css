@@ -1,95 +1,93 @@
 @import "tailwindcss";
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
+/* Another window is in front. macOS then takes the color out of a selection. */
+@custom-variant behind (html[data-behind] &);
+/* The pointer is on it. Thumbnails set the attribute themselves, because WebKit
+   has no hover in a window without the keys. */
+@custom-variant pointed (&:is(:hover, [data-pointed]));
 
 :root {
   color-scheme: light dark;
-  /* The one accent color is `--primary`, and `--ring` repeats it. */
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.2 0.01 262);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.01 262);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.01 262);
-  --primary: oklch(0.53 0.2 262);
+  /* The accent color from System Settings. */
+  --primary: AccentColor;
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.967 0.003 262);
-  --secondary-foreground: oklch(0.2 0.01 262);
-  --muted: oklch(0.967 0.003 262);
-  --muted-foreground: oklch(0.5 0.012 262);
-  --accent: oklch(0.94 0.005 262);
-  --accent-foreground: oklch(0.2 0.01 262);
-  --destructive: oklch(0.53 0.22 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.92 0.004 262);
-  --input: oklch(0.87 0.006 262);
-  --ring: oklch(0.53 0.2 262);
-  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  /* The space around a picture. */
+  --canvas: oklch(0.955 0 0);
+  --foreground: rgb(0 0 0 / 85%);
+  --muted-foreground: rgb(0 0 0 / 52%);
+  --popover: oklch(0.985 0 0);
+  --popover-foreground: rgb(0 0 0 / 85%);
+  /* Controls are see-through, so they fit on every material. */
+  --fill: rgb(0 0 0 / 6%);
+  --fill-strong: rgb(0 0 0 / 11%);
+  --group: rgb(0 0 0 / 3.5%);
+  --raised: oklch(1 0 0);
+  --destructive: oklch(0.58 0.22 27);
+  --border: rgb(0 0 0 / 9%);
+  --ring: AccentColor;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.195 0.006 262);
-    --foreground: oklch(0.96 0.003 262);
-    --card: oklch(0.235 0.007 262);
-    --card-foreground: oklch(0.96 0.003 262);
-    --popover: oklch(0.235 0.007 262);
-    --popover-foreground: oklch(0.96 0.003 262);
-    --primary: oklch(0.7 0.15 262);
-    --primary-foreground: oklch(0.17 0.02 262);
-    --secondary: oklch(0.235 0.007 262);
-    --secondary-foreground: oklch(0.96 0.003 262);
-    --muted: oklch(0.235 0.007 262);
-    --muted-foreground: oklch(0.71 0.012 262);
-    --accent: oklch(0.28 0.008 262);
-    --accent-foreground: oklch(0.96 0.003 262);
-    --destructive: oklch(0.704 0.191 22.216);
-    --destructive-foreground: oklch(0.985 0 0);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.7 0.15 262);
+    --background: oklch(0.235 0 0);
+    --canvas: oklch(0.19 0 0);
+    --foreground: rgb(255 255 255 / 88%);
+    --muted-foreground: rgb(255 255 255 / 55%);
+    --popover: oklch(0.29 0 0);
+    --popover-foreground: rgb(255 255 255 / 88%);
+    --fill: rgb(255 255 255 / 9%);
+    --fill-strong: rgb(255 255 255 / 16%);
+    --group: rgb(255 255 255 / 4.5%);
+    --raised: rgb(255 255 255 / 22%);
+    --destructive: oklch(0.7 0.19 22);
+    --border: rgb(255 255 255 / 10%);
   }
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
+  --color-background: var(--background);
+  --color-canvas: var(--canvas);
+  --color-foreground: var(--foreground);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-fill: var(--fill);
+  --color-fill-strong: var(--fill-strong);
+  --color-group: var(--group);
+  --color-raised: var(--raised);
   --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
-  --color-input: var(--input);
   --color-ring: var(--ring);
-  /* The text size of macOS controls. */
-  --text-sm: 0.8125rem;
-  --text-sm--line-height: calc(1.25 / 0.8125);
+  --font-sans: -apple-system, system-ui, sans-serif;
+  --font-rounded: ui-rounded, -apple-system, system-ui, sans-serif;
+  /* The text sizes of macOS: subheadline, body, and title 3. */
+  --text-xs: 11px;
+  --text-xs--line-height: 14px;
+  --text-sm: 13px;
+  --text-sm--line-height: 16px;
+  --text-base: 15px;
+  --text-base--line-height: 20px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring/60;
   }
   html {
     @apply overflow-hidden overscroll-none;
   }
   body {
-    /* Panels are transparent. Each page draws its own background. */
-    @apply text-foreground antialiased;
+    /* Windows are see-through where macOS draws the material. Each page draws the
+       rest of its background. */
+    @apply cursor-default text-sm text-foreground antialiased select-none;
+  }
+  input,
+  textarea {
+    @apply select-text;
   }
 }

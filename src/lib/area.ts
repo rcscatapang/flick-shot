@@ -80,15 +80,42 @@ export function moveArea(area: Area, by: Point, bounds: Size): Area {
   };
 }
 
-/** Gives the area a new size, and moves it only if it would not fit. */
-export function resizeTo(area: Area, size: Size, bounds: Size): Area {
-  const width = clamp(size.width, 1, bounds.width);
-  const height = clamp(size.height, 1, bounds.height);
+/**
+ * Gives the area a new size, and moves it only if it would not fit. With
+ * `keepRatio`, a size that is too large shrinks as a whole.
+ */
+export function resizeTo(
+  area: Area,
+  size: Size,
+  bounds: Size,
+  keepRatio = false,
+): Area {
+  const shrink = keepRatio
+    ? Math.min(1, bounds.width / size.width, bounds.height / size.height)
+    : 1;
+  const width = clamp(size.width * shrink, 1, bounds.width);
+  const height = clamp(size.height * shrink, 1, bounds.height);
   return moveArea(
     { x: area.x, y: area.y, width, height },
     { x: 0, y: 0 },
     bounds,
   );
+}
+
+/** Half as wide or high as `bounds`, in the middle. */
+export function centeredArea(bounds: Size, ratio: number | null): Area {
+  let width = bounds.width / 2;
+  let height = bounds.height / 2;
+  if (ratio) {
+    width = Math.min(width, height * ratio);
+    height = width / ratio;
+  }
+  return {
+    x: (bounds.width - width) / 2,
+    y: (bounds.height - height) / 2,
+    width,
+    height,
+  };
 }
 
 export function contains(area: Area, point: Point): boolean {

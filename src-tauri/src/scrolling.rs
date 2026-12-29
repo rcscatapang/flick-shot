@@ -33,6 +33,7 @@ const LABEL: &str = "scrolling";
 const CHANGED_EVENT: &str = "scrolling-changed";
 const STOP_KEY: &str = "Escape";
 const PANEL: (f64, f64) = (220.0, 320.0);
+const RADIUS: f64 = 18.0;
 /// The space between the panel and the area.
 const GAP: f64 = 12.0;
 /// The longer side of the preview, in pixels.
@@ -352,6 +353,7 @@ fn show_panel(app: &AppHandle, display: Rect, area: Rect) -> tauri::Result<()> {
     let panel = panels::get_or_create_quiet(app, LABEL, PanelLevel::ScreenSaver)?;
     if let Some(window) = app.get_webview_window(LABEL) {
         let place = beside(area, display);
+        window.set_effects(panels::glass(RADIUS))?;
         window.set_size(LogicalSize::new(PANEL.0, PANEL.1))?;
         window.set_position(LogicalPosition::new(
             display.x + place.x,

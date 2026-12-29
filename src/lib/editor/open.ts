@@ -20,13 +20,25 @@ export async function openCapture(id: number): Promise<OpenCapture> {
     }),
     invoke<ArrayBuffer>("original_picture", { id }),
   ]);
-  const image = await loadImage(URL.createObjectURL(new Blob([png])));
+  const image = await decode(png);
   const size = { width: image.naturalWidth, height: image.naturalHeight };
   const document = opened.document
     ? parseDocument(opened.document, size)
     : createDocument(size);
   await Promise.all(imagesOf(document).map(loadImage));
   return { record: opened.record, image, document };
+}
+
+/** Not with `loadImage`, which keeps every image as long as the page is open. */
+async function decode(png: ArrayBuffer): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.src = URL.createObjectURL(new Blob([png]));
+  try {
+    await image.decode();
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
+  return image;
 }
 
 function imagesOf({ annotations, background }: Document): string[] {

@@ -35,7 +35,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     menu.append(&item("unlock-pins", "Unlock Pins")?)?;
     menu.append(&item("close-pins", "Close All Pins")?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&item("open", "Open Flick")?)?;
+    menu.append(&item("open", "Show Captures")?)?;
+    menu.append(&item("settings", "Settings…")?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&item("quit", "Quit Flick")?)?;
 
@@ -59,6 +60,7 @@ fn on_menu_event(app: &AppHandle<Wry>, id: &str) {
         "unlock-pins" => pins::unlock_all(app),
         "close-pins" => pins::close_all(app),
         "open" => windows::show_main(app),
+        "settings" => windows::show_settings(app),
         "quit" => quit::start(app, End::Quit),
         _ => {}
     }

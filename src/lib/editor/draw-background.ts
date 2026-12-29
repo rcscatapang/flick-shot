@@ -130,19 +130,24 @@ export function drawBackdrop(
   return context.getImageData(0, 0, frame.width, frame.height);
 }
 
-/** The crop that evens out the space around the content of the whole image. */
+/** The crop that evens out the space around the content that is visible. */
 export function balancedCrop(
   document: Document,
   image: HTMLImageElement,
 ): Area {
-  const context = createCanvas(document.size, true);
+  const visible = visibleArea(document);
+  const context = createCanvas(visible, true);
+  context.translate(-visible.x, -visible.y);
   const whole = { x: 0, y: 0, ...document.size };
   drawTurned(context, image, whole, document.orientation);
-  const { width, height } = document.size;
-  return balancedArea(
-    context.getImageData(0, 0, width, height).data,
-    document.size,
-  );
+  const { width, height } = visible;
+  const { data } = context.getImageData(0, 0, width, height);
+  const balanced = balancedArea(data, visible);
+  return {
+    ...balanced,
+    x: balanced.x + visible.x,
+    y: balanced.y + visible.y,
+  };
 }
 
 /** Loads the desktop picture or a file, so that drawing can use it. */

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{
     async_runtime::channel,
     ipc::{InvokeBody, Request, Response},
-    AppHandle, Manager, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Manager,
 };
 
 use crate::{
@@ -30,8 +30,8 @@ pub fn label(id: i64) -> String {
 /// In pixels.
 const LARGEST_BACKGROUND: usize = 3840;
 /// Room for the toolbars around the picture, in points.
-const CHROME: (f64, f64) = (48.0, 150.0);
-const SMALLEST: (f64, f64) = (860.0, 520.0);
+const CHROME: (f64, f64) = (48.0, 176.0);
+const SMALLEST: (f64, f64) = (900.0, 540.0);
 /// A new window covers at most this part of the screen.
 const LARGEST: f64 = 0.85;
 
@@ -90,7 +90,7 @@ fn open(app: &AppHandle, record: &Record) -> tauri::Result<()> {
             .min(screen * LARGEST)
             .max(smallest)
     };
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+    windows::with_own_title_bar(app, &label)
         .title("Flick")
         .inner_size(
             fit(record.width, CHROME.0, SMALLEST.0, screen.0),

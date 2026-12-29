@@ -24,7 +24,6 @@ export function WindowPicker({
 
   return (
     <div
-      data-picker
       className="absolute inset-0 cursor-pointer"
       onPointerMove={(event) =>
         setPointer({ x: event.clientX, y: event.clientY })

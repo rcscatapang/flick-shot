@@ -1,5 +1,9 @@
-import { cn } from "@/lib/utils";
+import { Fragment } from "react";
+
+import { Icon } from "@/components/icon";
+import { ToolbarGroup } from "@/components/toolbar";
 import { TOOLS, type EditorTool } from "@/lib/editor/tools";
+import { cn } from "@/lib/utils";
 
 interface Props {
   tool: EditorTool;
@@ -8,25 +12,28 @@ interface Props {
 
 export function Toolbar({ tool, onChange }: Props) {
   return (
-    <div role="toolbar" aria-label="Tools" className="flex gap-0.5">
-      {TOOLS.map(({ name, label, key, icon: Icon }) => (
-        <button
-          key={name}
-          type="button"
-          aria-label={label}
-          aria-pressed={tool === name}
-          aria-keyshortcuts={key}
-          title={`${label} (${key.toUpperCase()})`}
-          onClick={() => onChange(name)}
-          className={cn(
-            "flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4",
-            tool === name &&
-              "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground",
-          )}
-        >
-          <Icon fill={name === "filled" ? "currentColor" : "none"} />
-        </button>
+    <ToolbarGroup label="Tools">
+      {TOOLS.map(({ name, label, key, icon, startsGroup }) => (
+        <Fragment key={name}>
+          {startsGroup && <span className="mx-1 h-4 border-l" />}
+          <button
+            type="button"
+            aria-label={label}
+            aria-pressed={tool === name}
+            aria-keyshortcuts={key}
+            title={`${label} (${key.toUpperCase()})`}
+            onClick={() => onChange(name)}
+            className={cn(
+              "flex h-8 w-7.5 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+              tool === name
+                ? "bg-primary text-primary-foreground behind:bg-fill-strong behind:text-foreground"
+                : "hover:bg-fill active:bg-fill-strong",
+            )}
+          >
+            <Icon name={icon} size={14} />
+          </button>
+        </Fragment>
       ))}
-    </div>
+    </ToolbarGroup>
   );
 }

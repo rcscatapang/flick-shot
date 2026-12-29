@@ -266,6 +266,11 @@ function drawRedaction(
 }
 
 const knownBlocks = new Map<string, HTMLCanvasElement>();
+/**
+ * More redactions than anyone draws. With more, each drawing would mix all of
+ * them again.
+ */
+const MAX_KNOWN_BLOCKS = 500;
 
 /** One pixel for each block. The last results are kept, because reading the
  * image for every drawing would be slow. */
@@ -302,7 +307,7 @@ function blocksOf(
     0,
     0,
   );
-  if (knownBlocks.size > 50) knownBlocks.clear();
+  if (knownBlocks.size > MAX_KNOWN_BLOCKS) knownBlocks.clear();
   knownBlocks.set(key, result.canvas);
   return result.canvas;
 }

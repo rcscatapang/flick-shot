@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { areaBetween, moveArea, resizeArea, resizeTo } from "./area.ts";
+import {
+  areaBetween,
+  centeredArea,
+  moveArea,
+  resizeArea,
+  resizeTo,
+} from "./area.ts";
 
 const bounds = { width: 1000, height: 500 };
 const area = { x: 100, y: 100, width: 200, height: 100 };
@@ -64,5 +70,43 @@ test("an area never leaves the display", () => {
     y: 0,
     width: 950,
     height: 500,
+  });
+});
+
+test("a size with a locked ratio shrinks as a whole", () => {
+  const wanted = { width: 4000, height: 2000 };
+  assert.deepEqual(resizeTo(area, wanted, bounds, true), {
+    x: 0,
+    y: 0,
+    width: 1000,
+    height: 500,
+  });
+  const square = { width: 600, height: 600 };
+  assert.deepEqual(resizeTo(area, square, bounds, true), {
+    x: 100,
+    y: 0,
+    width: 500,
+    height: 500,
+  });
+});
+
+test("a centered area has the ratio and fits in half of the display", () => {
+  assert.deepEqual(centeredArea(bounds, null), {
+    x: 250,
+    y: 125,
+    width: 500,
+    height: 250,
+  });
+  assert.deepEqual(centeredArea(bounds, 1), {
+    x: 375,
+    y: 125,
+    width: 250,
+    height: 250,
+  });
+  assert.deepEqual(centeredArea(bounds, 4), {
+    x: 250,
+    y: 187.5,
+    width: 500,
+    height: 125,
   });
 });

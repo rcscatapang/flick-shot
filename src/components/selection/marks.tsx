@@ -27,10 +27,14 @@ export function SelectedArea({
 
 export function SizeLabel({ area, scale }: { area: Area; scale: number }) {
   const fitsBelow = area.y + area.height + 32 < window.innerHeight;
+  const fitsRight = area.x + 110 < window.innerWidth;
   return (
     <span
-      className="absolute left-0 rounded bg-black/70 px-1.5 py-0.5 text-xs whitespace-nowrap text-white tabular-nums"
-      style={fitsBelow ? { top: "calc(100% + 8px)" } : { bottom: 8 }}
+      className="absolute rounded-full bg-black/70 px-2 py-1 text-xs whitespace-nowrap text-white tabular-nums"
+      style={{
+        ...(fitsBelow ? { top: "calc(100% + 8px)" } : { bottom: 8 }),
+        ...(fitsRight ? { left: 0 } : { right: 0 }),
+      }}
     >
       {Math.round(area.width * scale)} × {Math.round(area.height * scale)}
     </span>

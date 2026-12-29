@@ -2,15 +2,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { message, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import {
-  Copy,
-  Download,
-  FilePen,
-  Redo2,
-  ScanText,
-  Trash2,
-  Undo2,
-} from "lucide-react";
 
 import { Button } from "@/components/button";
 import { BackgroundPanel } from "@/components/editor/background-panel";
@@ -18,6 +9,10 @@ import { CropOptions } from "@/components/editor/crop-options";
 import { LookOptions } from "@/components/editor/look-options";
 import { Stage } from "@/components/editor/stage";
 import { Toolbar } from "@/components/editor/toolbar";
+import { ZoomControl } from "@/components/editor/zoom-control";
+import { Icon } from "@/components/icon";
+import { ToolbarButton, ToolbarGroup } from "@/components/toolbar";
+import { useSize } from "@/hooks/use-size";
 import {
   hasRedactions,
   moveAnnotation,
@@ -45,20 +40,23 @@ import {
   type EditorTool,
   type Look,
 } from "@/lib/editor/tools";
+import { ARROWS } from "@/lib/keys";
 import type { CaptureRecord } from "@/lib/library";
-
-const ARROWS: Record<string, [right: number, down: number]> = {
-  ArrowLeft: [-1, 0],
-  ArrowRight: [1, 0],
-  ArrowUp: [0, -1],
-  ArrowDown: [0, 1],
-};
+import { showMenu } from "@/lib/show-menu";
 
 /**
- * In pixels. WebKit draws nothing on a canvas with more than 268 million, and
- * the stage has up to three that use four bytes for each pixel.
+ * In pixels. The stage has up to three canvases of this size, which use four
+ * bytes for each pixel, and a spotlight draws all of them for each frame.
  */
-const MAX_CANVAS = 100_000_000;
+const MAX_CANVAS = 60_000_000;
+/** Points on the screen for each pixel of the image. */
+const MIN_ZOOM = 0.01;
+
+/** What to do with a tool that has no options. */
+const HINTS: Partial<Record<EditorTool, string>> = {
+  select: "Click an annotation to move or change it.",
+  background: "Choose a background on the right.",
+};
 
 interface Props {
   record: CaptureRecord;
@@ -79,24 +77,37 @@ export function Editor({ record, image, document: opened }: Props) {
   const document = history.present;
   const { scale } = record;
   const chosen = document.annotations.find(({ id }) => id === selected);
-  const { area: room, ref: frame } = useRoom();
+  const { size: room, ref: frame } = useSize();
   const visible =
     tool === "crop"
       ? document.size
       : frameOf(visibleArea(document), document.background, scale);
   const actualSize = 1 / scale;
   const [ownZoom, setOwnZoom] = useState<number | null>(null);
+  const [heldZoom, setHeldZoom] = useState<number | null>(null);
   const asking = useRef(false);
   const fit = Math.min(
     room.width / visible.width,
     room.height / visible.height,
   );
-  const zoom = ownZoom ?? Math.max(Math.min(fit, actualSize), 0.01);
   const maxZoom = Math.min(
     8 * actualSize,
     Math.sqrt(MAX_CANVAS / (visible.width * visible.height)) /
       window.devicePixelRatio,
   );
+  const fitZoom = Math.max(Math.min(fit, actualSize), MIN_ZOOM);
+  const zoom = Math.min(heldZoom ?? ownZoom ?? fitZoom, maxZoom);
+
+  /**
+   * Keeps the zoom until the pointer is up. A new zoom draws the whole image
+   * again, which is too slow for each step of a slider.
+   */
+  function holdZoom() {
+    setHeldZoom(zoom);
+    window.addEventListener("pointerup", () => setHeldZoom(null), {
+      once: true,
+    });
+  }
 
   function change(next: Document) {
     setHistory((before) => addToHistory(before, next));
@@ -165,7 +176,7 @@ export function Editor({ record, image, document: opened }: Props) {
         const answer = await message(
           "The file keeps the original image, so anyone who opens it can remove your redactions.",
           {
-            title: "Flick",
+            title: "Save a copy that shows what you redacted?",
             kind: "warning",
             buttons: { ok: "Continue", cancel: "Cancel" },
           },
@@ -217,13 +228,28 @@ export function Editor({ record, image, document: opened }: Props) {
     setSelected(null);
   }
 
+  const zoomIn = () => setOwnZoom(Math.min(zoom * 1.25, maxZoom));
+  const zoomOut = () => setOwnZoom(Math.max(zoom / 1.25, MIN_ZOOM));
+  const fitInWindow = () => setOwnZoom(null);
+  const showActualSize = () => setOwnZoom(Math.min(actualSize, maxZoom));
+
+  const openMore = () =>
+    showMenu([
+      {
+        text: "Copy Text",
+        accelerator: "Command+Shift+C",
+        action: () => void copyText(),
+      },
+      {
+        text: "Save an Editable Copy…",
+        accelerator: "Command+Shift+S",
+        action: () => void saveEditable(),
+      },
+    ]);
+
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const { target } = event;
-    if (
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLSelectElement
-    )
-      return;
+    if (isTextField(target)) return;
     if (event.metaKey) {
       const command = commands[event.key.toLowerCase()];
       if (!command) return;
@@ -231,6 +257,12 @@ export function Editor({ record, image, document: opened }: Props) {
       return void command(event.shiftKey);
     }
     if (event.ctrlKey || event.altKey) return;
+    // These use the arrow keys and letters themselves.
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLSelectElement
+    )
+      return;
     const arrow = ARROWS[event.key];
     if (arrow && chosen) {
       const distance = event.shiftKey ? 10 * scale : 1;
@@ -252,10 +284,10 @@ export function Editor({ record, image, document: opened }: Props) {
     c: (shift) => (shift ? copyText() : copy()),
     s: (shift) => (shift ? saveEditable() : save()),
     enter: done,
-    "=": () => setOwnZoom(Math.min(zoom * 1.25, maxZoom)),
-    "-": () => setOwnZoom(Math.max(zoom / 1.25, 0.02)),
-    "0": () => setOwnZoom(null),
-    "1": () => setOwnZoom(Math.min(actualSize, maxZoom)),
+    "=": zoomIn,
+    "-": zoomOut,
+    "0": fitInWindow,
+    "1": showActualSize,
   };
   useEffect(() => {
     window.addEventListener("keydown", onKey);
@@ -269,56 +301,56 @@ export function Editor({ record, image, document: opened }: Props) {
       : tool);
 
   return (
-    <main className="flex h-screen flex-col bg-background text-sm">
-      <header className="flex items-center gap-2 border-b px-3 py-2">
+    <main className="flex h-screen flex-col bg-background">
+      {/* The buttons of the window are at the left. */}
+      <header
+        data-tauri-drag-region="deep"
+        className="flex h-13 shrink-0 items-center gap-2.5 pr-3 pl-22"
+      >
+        <ToolbarGroup label="History">
+          <ToolbarButton
+            icon="arrow.uturn.backward"
+            label="Undo"
+            keys="⌘Z"
+            disabled={history.past.length === 0}
+            onClick={() => setHistory(undo)}
+          />
+          <ToolbarButton
+            icon="arrow.uturn.forward"
+            label="Redo"
+            keys="⇧⌘Z"
+            disabled={history.future.length === 0}
+            onClick={() => setHistory(redo)}
+          />
+        </ToolbarGroup>
+        <span className="flex-1" />
         <Toolbar tool={tool} onChange={changeTool} />
         <span className="flex-1" />
-        <Button
-          variant="ghost"
-          className="w-7 px-0"
-          aria-label="Undo"
-          title="Undo (⌘Z)"
-          disabled={history.past.length === 0}
-          onClick={() => setHistory(undo)}
-        >
-          <Undo2 />
-        </Button>
-        <Button
-          variant="ghost"
-          className="w-7 px-0"
-          aria-label="Redo"
-          title="Redo (⇧⌘Z)"
-          disabled={history.future.length === 0}
-          onClick={() => setHistory(redo)}
-        >
-          <Redo2 />
-        </Button>
-        <Button
-          className="w-7 px-0"
-          aria-label="Copy text"
-          title="Copy text (⇧⌘C)"
-          disabled={busy}
-          onClick={() => void copyText()}
-        >
-          <ScanText />
-        </Button>
-        <Button title="Copy (⌘C)" disabled={busy} onClick={() => void copy()}>
-          <Copy /> Copy
-        </Button>
-        <Button title="Save (⌘S)" disabled={busy} onClick={() => void save()}>
-          <Download /> Save
-        </Button>
-        <Button
-          className="w-7 px-0"
-          aria-label="Save an editable copy"
-          title="Save an editable copy (⇧⌘S)"
-          disabled={busy}
-          onClick={() => void saveEditable()}
-        >
-          <FilePen />
-        </Button>
+        <ToolbarGroup label="Export">
+          <ToolbarButton
+            icon="doc.on.doc"
+            label="Copy"
+            keys="⌘C"
+            disabled={busy}
+            onClick={() => void copy()}
+          />
+          <ToolbarButton
+            icon="square.and.arrow.down"
+            label="Save"
+            keys="⌘S"
+            disabled={busy}
+            onClick={() => void save()}
+          />
+          <ToolbarButton
+            icon="ellipsis"
+            label="More"
+            disabled={busy}
+            onClick={() => void openMore()}
+          />
+        </ToolbarGroup>
         <Button
           variant="primary"
+          className="h-9 px-4 font-medium"
           title="Done (⌘↩)"
           disabled={busy}
           onClick={() => void done()}
@@ -326,7 +358,7 @@ export function Editor({ record, image, document: opened }: Props) {
           Done
         </Button>
       </header>
-      <div className="flex h-11 shrink-0 items-center gap-4 border-b px-3">
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1.5 border-b px-3 pb-2">
         {tool === "crop" && (
           <CropOptions
             document={document}
@@ -345,15 +377,23 @@ export function Editor({ record, image, document: opened }: Props) {
           />
         )}
         {chosen && (
-          <Button variant="ghost" title="Delete (⌫)" onClick={remove}>
-            <Trash2 /> Delete
+          <Button
+            variant="ghost"
+            className="px-2.5"
+            title="Delete (⌫)"
+            onClick={remove}
+          >
+            <Icon name="trash" size={13} /> Delete
           </Button>
+        )}
+        {!kind && tool !== "crop" && (
+          <p className="text-xs text-muted-foreground">{HINTS[tool]}</p>
         )}
       </div>
       <div className="flex min-h-0 flex-1">
         <div
           ref={frame}
-          className="flex min-w-0 flex-1 overflow-auto bg-muted p-6"
+          className="flex min-w-0 flex-1 overflow-auto bg-canvas p-6"
         >
           <Stage
             document={document}
@@ -373,27 +413,43 @@ export function Editor({ record, image, document: opened }: Props) {
           <BackgroundPanel
             document={document}
             image={image}
+            scale={scale}
+            onHoldZoom={holdZoom}
             onChange={change}
             onAmend={(next) => setHistory((before) => amend(before, next))}
             onError={setNotice}
           />
         )}
       </div>
-      <footer className="flex h-7 shrink-0 items-center justify-between gap-4 border-t px-3 text-xs text-muted-foreground">
-        <p role="status" className="truncate">
-          {notice}
+      <footer className="flex min-h-8 shrink-0 items-center justify-between gap-4 border-t px-3 text-xs text-muted-foreground">
+        <p role="status" className="min-w-0 py-1 wrap-anywhere select-text">
+          {notice ?? sizeOf(document, scale)}
         </p>
-        <button
-          type="button"
-          title="Fit in the window (⌘0)"
-          className="tabular-nums"
-          onClick={() => setOwnZoom(null)}
-        >
-          {Math.round((zoom / actualSize) * 100)}%
-        </button>
+        <ZoomControl
+          percent={Math.round((zoom / actualSize) * 100)}
+          onZoomIn={zoomIn}
+          onZoomOut={zoomOut}
+          onFit={fitInWindow}
+          onActualSize={showActualSize}
+        />
       </footer>
     </main>
   );
+}
+
+/** The size of the picture that leaves the editor, in pixels. */
+function sizeOf(document: Document, scale: number): string {
+  const frame = frameOf(visibleArea(document), document.background, scale);
+  const [width, height] = [frame.width, frame.height].map((side) =>
+    Math.round(side * document.outputScale),
+  );
+  return `${width} × ${height}`;
+}
+
+function isTextField(target: EventTarget | null): boolean {
+  if (target instanceof HTMLTextAreaElement) return true;
+  if (!(target instanceof HTMLInputElement)) return false;
+  return target.type !== "range" && target.type !== "color";
 }
 
 function withLook(
@@ -426,22 +482,4 @@ function lookOf(annotation: Annotation, look: Look): Look {
     textStyle: annotation.kind === "text" ? annotation.style : look.textStyle,
     method: annotation.kind === "redaction" ? annotation.method : look.method,
   };
-}
-
-/** The room that an element has for the image, without its padding. */
-function useRoom() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [area, setArea] = useState({ width: 1, height: 1 });
-
-  useEffect(() => {
-    if (!ref.current) return;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      setArea({ width, height });
-    });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-
-  return { area, ref };
 }

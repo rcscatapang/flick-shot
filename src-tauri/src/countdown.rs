@@ -67,6 +67,7 @@ fn on_main_thread(
 fn show(app: &AppHandle, display: Rect) -> tauri::Result<()> {
     let panel = panels::get_or_create(app, LABEL, PanelLevel::ScreenSaver)?;
     if let Some(window) = app.get_webview_window(LABEL) {
+        window.set_effects(panels::glass(SIZE / 2.0))?;
         window.set_size(LogicalSize::new(SIZE, SIZE))?;
         window.set_position(LogicalPosition::new(
             display.x + (display.width - SIZE) / 2.0,

@@ -1,14 +1,17 @@
 import { useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { X } from "lucide-react";
 
 import { Button } from "@/components/button";
+import { Icon } from "@/components/icon";
+import { Select } from "@/components/select";
 import { useSettings } from "@/hooks/use-settings";
 import {
   DEFAULT_BACKGROUND,
   DESKTOP,
+  frameOf,
   GRADIENTS,
+  isTooLarge,
   MAX_PADDING,
   MAX_RADIUS,
   RATIOS,
@@ -16,7 +19,7 @@ import {
   type Fill,
   type Preset,
 } from "@/lib/editor/background";
-import type { Document } from "@/lib/editor/document";
+import { visibleArea, type Document } from "@/lib/editor/document";
 import {
   applyPreset,
   balancedCrop,
@@ -34,6 +37,10 @@ const PLACE_NAMES = {
 interface Props {
   document: Document;
   image: HTMLImageElement;
+  /** Pixels per point of the capture. */
+  scale: number;
+  /** A slider is held, and can change the size of the frame until it is let go. */
+  onHoldZoom: () => void;
   onChange: (document: Document) => void;
   /** Changes the last step instead of adding one. */
   onAmend: (document: Document) => void;
@@ -43,12 +50,27 @@ interface Props {
 export function BackgroundPanel({
   document,
   image,
+  scale,
+  onHoldZoom,
   onChange,
   onAmend,
   onError,
 }: Props) {
   const { background } = document;
   const fill = background?.fill;
+  const picked = useRef<string | null>(null);
+
+  /** The system sends many colors while its panel is open. They are one step. */
+  function changeColor(color: string) {
+    const goesOn = fill?.kind === "color" && fill.color === picked.current;
+    picked.current = color;
+    if (background && goesOn) {
+      const next: Fill = { kind: "color", color };
+      onAmend({ ...document, background: { ...background, fill: next } });
+    } else {
+      change({ fill: { kind: "color", color } });
+    }
+  }
 
   function change(changes: Partial<Background>) {
     onChange({
@@ -76,10 +98,10 @@ export function BackgroundPanel({
   return (
     <aside
       aria-label="Background"
-      className="w-60 shrink-0 space-y-4 overflow-y-auto border-l p-3 text-xs"
+      className="w-66 shrink-0 space-y-5 overflow-y-auto border-l p-4"
     >
       <Section title="Background">
-        <div className="grid grid-cols-5 gap-1.5">
+        <div className="grid grid-cols-5 gap-2">
           {GRADIENTS.map(({ name, angle, colors }) => (
             <button
               key={name}
@@ -89,7 +111,7 @@ export function BackgroundPanel({
               title={name}
               onClick={() => change({ fill: { kind: "gradient", name } })}
               className={cn(
-                "h-7 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "h-8 rounded-lg shadow-[inset_0_0_0_0.5px_rgb(128_128_128/0.4)] outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 fill?.kind === "gradient" &&
                   fill.name === name &&
                   "ring-2 ring-primary ring-offset-2 ring-offset-background",
@@ -106,23 +128,19 @@ export function BackgroundPanel({
             aria-label="Plain color"
             title="Plain color"
             value={fill?.kind === "color" ? fill.color : "#ffffff"}
-            onChange={(event) =>
-              change({ fill: { kind: "color", color: event.target.value } })
-            }
-            className="h-7 w-9 rounded-md border border-input bg-background p-0.5"
+            onClick={() => (picked.current = null)}
+            onChange={(event) => changeColor(event.target.value)}
+            className="h-7 w-9 shrink-0 appearance-none rounded-full bg-fill p-1 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-none [&::-webkit-color-swatch-wrapper]:p-0"
           />
-          <Button className="px-2 text-xs" onClick={() => void chooseImage()}>
+          <Button className="px-2" onClick={() => void chooseImage()}>
             Image…
           </Button>
-          <Button
-            className="px-2 text-xs"
-            onClick={() => void changeImage(DESKTOP)}
-          >
+          <Button className="px-2" onClick={() => void changeImage(DESKTOP)}>
             Desktop
           </Button>
           <Button
             variant="ghost"
-            className="px-2 text-xs"
+            className="px-2"
             disabled={!background}
             onClick={() => onChange({ ...document, background: null })}
           >
@@ -137,6 +155,7 @@ export function BackgroundPanel({
               label="Padding"
               value={background.padding}
               max={MAX_PADDING}
+              onHold={onHoldZoom}
               onStart={(padding) => change({ padding })}
               onMove={(padding) =>
                 onAmend({ ...document, background: { ...background, padding } })
@@ -162,7 +181,7 @@ export function BackgroundPanel({
             />
             <label className="flex items-center justify-between">
               Ratio
-              <select
+              <Select
                 value={background.ratio ?? "free"}
                 onChange={({ target }) =>
                   change({
@@ -170,20 +189,29 @@ export function BackgroundPanel({
                       target.value === "free" ? null : Number(target.value),
                   })
                 }
-                className="h-7 rounded-md border border-input bg-background px-2"
               >
                 <option value="free">Like the capture</option>
                 {Object.entries(RATIOS).map(([name, ratio]) => (
-                  <option key={name} value={ratio}>
+                  <option
+                    key={name}
+                    value={ratio}
+                    disabled={isTooLarge(
+                      frameOf(
+                        visibleArea(document),
+                        { ...background, ratio },
+                        scale,
+                      ),
+                    )}
+                  >
                     {name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             {background.ratio && (
               <div className="flex items-center justify-between">
                 Position
-                <div className="grid grid-cols-3 gap-0.5 rounded-md border p-1">
+                <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-fill p-1">
                   {PLACES.flatMap((y) =>
                     PLACES.map((x) => {
                       const chosen =
@@ -196,8 +224,8 @@ export function BackgroundPanel({
                           aria-pressed={chosen}
                           onClick={() => change({ align: { x, y } })}
                           className={cn(
-                            "size-4 rounded-sm hover:bg-accent",
-                            chosen && "bg-primary hover:bg-primary",
+                            "size-4.5 rounded-sm bg-fill",
+                            chosen && "bg-primary",
                           )}
                         />
                       );
@@ -207,7 +235,7 @@ export function BackgroundPanel({
               </div>
             )}
             <Button
-              className="w-full text-xs"
+              className="w-full"
               title="Evens out the space around the content"
               onClick={() =>
                 onChange({
@@ -237,7 +265,7 @@ function Presets({
   image,
   onChange,
   onError,
-}: Omit<Props, "onAmend">) {
+}: Pick<Props, "document" | "image" | "onChange" | "onError">) {
   const settings = useSettings();
   const [name, setName] = useState("");
   const { background } = document;
@@ -270,7 +298,8 @@ function Presets({
       {presets.map((preset) => (
         <div key={preset.name} className="flex items-center gap-1">
           <Button
-            className="min-w-0 flex-1 justify-start text-xs"
+            className="min-w-0 flex-1 justify-start"
+            title={preset.name}
             onClick={() => void use(preset)}
           >
             <span className="truncate">{preset.name}</span>
@@ -281,7 +310,7 @@ function Presets({
             aria-label={`Delete the preset ${preset.name}`}
             onClick={() => save(presets.filter((other) => other !== preset))}
           >
-            <X />
+            <Icon name="xmark" size={10} />
           </Button>
         </div>
       ))}
@@ -299,13 +328,9 @@ function Presets({
             maxLength={40}
             value={name}
             onChange={(event) => setName(event.target.value)}
-            className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-7 min-w-0 flex-1 rounded-full bg-fill px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           />
-          <Button
-            type="submit"
-            className="px-2 text-xs"
-            disabled={!name.trim()}
-          >
+          <Button type="submit" className="px-2" disabled={!name.trim()}>
             Save
           </Button>
         </form>
@@ -322,7 +347,7 @@ function Presets({
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-2">
+    <section className="space-y-2.5">
       <h2 className="font-semibold">{title}</h2>
       {children}
     </section>
@@ -333,31 +358,35 @@ interface SliderProps {
   label: string;
   value: number;
   max: number;
+  onHold?: () => void;
   /** The first change of a drag, which undo goes back to. */
   onStart: (value: number) => void;
   onMove: (value: number) => void;
 }
 
-function Slider({ label, value, max, onStart, onMove }: SliderProps) {
+function Slider({ label, value, max, onHold, onStart, onMove }: SliderProps) {
   const started = useRef(false);
   return (
-    <label className="grid grid-cols-[4rem_1fr_2rem] items-center gap-2">
+    <label className="grid grid-cols-[4rem_1fr_1.75rem] items-center gap-2">
       {label}
       <input
         type="range"
         min={0}
         max={max}
         value={value}
-        onPointerDown={() => (started.current = false)}
+        onPointerDown={() => {
+          started.current = false;
+          onHold?.();
+        }}
         onKeyDown={() => (started.current = false)}
         onChange={(event) => {
           const change = started.current ? onMove : onStart;
           started.current = true;
           change(event.target.valueAsNumber);
         }}
-        className="min-w-0 accent-primary"
+        className="min-w-0"
       />
-      <span className="text-right text-muted-foreground tabular-nums">
+      <span className="text-right text-xs text-muted-foreground tabular-nums">
         {value}
       </span>
     </label>

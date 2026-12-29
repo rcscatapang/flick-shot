@@ -1,42 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 
 import { HistoryView } from "@/components/history/history-view";
-import { ScreenPermission } from "@/components/screen-permission";
-import { SettingsView } from "@/components/settings/settings-view";
-import { cn } from "@/lib/utils";
-
-const VIEWS = { history: HistoryView, settings: SettingsView };
-const NAMES = { history: "History", settings: "Settings" };
-
-type View = keyof typeof VIEWS;
+import { Sidebar } from "@/components/main/sidebar";
+import { useTauriEvent } from "@/hooks/use-tauri-event";
+import type { CaptureRecord, Kinds } from "@/lib/library";
 
 export default function MainPage() {
-  const [view, setView] = useState<View>("history");
-  const Content = VIEWS[view];
+  const [captures, setCaptures] = useState<CaptureRecord[] | null>(null);
+  const [kind, setKind] = useState<Kinds>("all");
+  const [error, setError] = useState<string | null>(null);
+
+  function load() {
+    invoke<CaptureRecord[]>("list_captures").then(
+      setCaptures,
+      (reason: unknown) => setError(String(reason)),
+    );
+  }
+  useTauriEvent("history-changed", load);
+  useEffect(load, []);
 
   return (
-    <main className="flex h-screen flex-col bg-background">
-      <nav
-        aria-label="Views"
-        className="flex justify-center gap-1 border-b p-2"
-      >
-        {(Object.keys(VIEWS) as View[]).map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-current={view === name ? "page" : undefined}
-            onClick={() => setView(name)}
-            className={cn(
-              "h-7 rounded-md px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              view === name ? "bg-accent font-medium" : "text-muted-foreground",
-            )}
-          >
-            {NAMES[name]}
-          </button>
-        ))}
-      </nav>
-      <ScreenPermission />
-      <Content />
+    <main className="flex h-screen">
+      <Sidebar captures={captures ?? []} kind={kind} onChange={setKind} />
+      {/* Another kind starts at the top with nothing selected. */}
+      <HistoryView
+        key={kind}
+        kind={kind}
+        captures={captures}
+        error={error}
+        onError={setError}
+      />
     </main>
   );
 }

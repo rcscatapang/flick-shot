@@ -25,8 +25,9 @@ const context = document.createElement("canvas").getContext("2d");
 export function measureText(text: string, look: TextLook, scale: number): Size {
   const font = sizeOf(FONTS, look.size, scale);
   const lines = text.split("\n");
-  if (context) context.font = fontOf(font);
-  const widths = lines.map((line) => context?.measureText(line).width ?? 0);
+  if (!context) throw new Error("There is not enough memory to draw.");
+  context.font = fontOf(font);
+  const widths = lines.map((line) => context.measureText(line).width);
   const padding = 2 * font * paddingOf(look.style);
   return {
     width: Math.ceil(Math.max(...widths) + padding),

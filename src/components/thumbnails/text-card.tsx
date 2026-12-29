@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { X } from "lucide-react";
 
 import { Button } from "@/components/button";
-import { Action } from "@/components/capture/capture-tile";
+import { Icon } from "@/components/icon";
+import { SmallButton } from "@/components/thumbnails/small-button";
 import { useAutoClose } from "@/components/thumbnails/use-auto-close";
 import type { Found } from "@/lib/library";
 
@@ -44,14 +44,16 @@ export function TextCard({ found, copied, onClose }: Props) {
   const links = found.codes.filter((code) => /^https?:\/\//i.test(code));
 
   return (
-    <article className="rounded-lg border bg-popover text-xs text-popover-foreground">
-      <header className="flex items-center justify-between border-b p-1 pl-2">
-        <h2 className="font-medium">Copied</h2>
-        <Action label="Close" onClick={onClose}>
-          <X />
-        </Action>
+    <article
+      data-card
+      className="rounded-xl bg-popover text-xs text-popover-foreground shadow-[inset_0_0_0_0.5px_var(--border)]"
+    >
+      <header className="flex items-center gap-2 p-2 pb-0 pl-2.5">
+        <Icon name="checkmark.circle.fill" size={13} className="text-primary" />
+        <h2 className="flex-1 font-semibold">Text Copied</h2>
+        <SmallButton icon="xmark" label="Close" onClick={onClose} />
       </header>
-      <p className="max-h-32 overflow-y-auto p-2 break-words whitespace-pre-wrap">
+      <p className="max-h-32 overflow-y-auto px-2.5 pt-1 pb-2.5 break-words whitespace-pre-wrap text-muted-foreground">
         {current}
       </p>
       {error && (
@@ -60,11 +62,11 @@ export function TextCard({ found, copied, onClose }: Props) {
         </p>
       )}
       {(others.length > 0 || links.length > 0) && (
-        <div className="flex flex-wrap gap-1 p-2 pt-0">
+        <div className="flex flex-wrap gap-1.5 p-2 pt-0">
           {others.map(([name, value]) => (
             <Button
               key={name}
-              className="h-6 px-2 text-xs"
+              className="h-6 px-2.5 text-xs pointed:bg-fill-strong"
               onClick={() =>
                 void run("copy_text", { text: value }).then(() =>
                   setCurrent(value),
@@ -77,7 +79,7 @@ export function TextCard({ found, copied, onClose }: Props) {
           {links.map((link) => (
             <Button
               key={link}
-              className="h-6 max-w-full px-2 text-xs"
+              className="h-6 max-w-full px-2.5 text-xs pointed:bg-fill-strong"
               title={link}
               onClick={() => void run("open_link", { link })}
             >

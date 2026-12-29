@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { Button } from "@/components/button";
+import { useScrollingPreview } from "@/hooks/use-preview";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 
 interface Progress {
@@ -35,8 +36,8 @@ export default function ScrollingPage() {
   const { width, height, lost, automatic, saving } = progress;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden rounded-xl border bg-popover text-xs text-popover-foreground select-none">
-      <div className="flex min-h-0 flex-1 items-end justify-center bg-muted p-2">
+    <div className="flex h-screen flex-col overflow-hidden rounded-[18px] text-xs">
+      <div className="m-2 flex min-h-0 flex-1 items-end justify-center overflow-hidden rounded-xl bg-fill">
         {preview && (
           <img
             src={preview}
@@ -45,7 +46,7 @@ export default function ScrollingPage() {
           />
         )}
       </div>
-      <div className="space-y-2 border-t p-2">
+      <div className="space-y-2 p-3 pt-1">
         <p className="text-muted-foreground tabular-nums">
           {width} × {height}
         </p>
@@ -90,27 +91,4 @@ function message({ lost, automatic, saving }: Progress): string {
   if (lost) return "This part does not fit. Scroll back a little.";
   if (automatic) return "Scrolling to the end. Press Escape to stop.";
   return "Scroll slowly. Press Escape when you are done.";
-}
-
-function useScrollingPreview(version: number | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (version === undefined) return;
-    let current: string | null = null;
-    let stopped = false;
-    invoke<ArrayBuffer>("scrolling_preview")
-      .then((png) => {
-        if (stopped) return;
-        current = URL.createObjectURL(new Blob([png], { type: "image/png" }));
-        setUrl(current);
-      })
-      .catch((error: unknown) => console.error(error));
-    return () => {
-      stopped = true;
-      if (current) URL.revokeObjectURL(current);
-    };
-  }, [version]);
-
-  return url;
 }

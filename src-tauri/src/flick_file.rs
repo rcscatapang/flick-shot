@@ -177,8 +177,7 @@ pub fn save_flick_file(app: AppHandle, id: i64, path: PathBuf) -> Result<(), Str
 }
 
 /// Adds the capture to the library and opens it in the editor.
-#[tauri::command]
-pub async fn open_flick_file(app: AppHandle, path: PathBuf) -> Result<(), String> {
+async fn open_in_editor(app: AppHandle, path: PathBuf) -> Result<(), String> {
     let record = open(&app, &path).map_err(|e| e.to_string())?;
     editor::open_editor(app, record.id).await
 }
@@ -205,10 +204,15 @@ pub fn open_urls(app: &AppHandle, urls: &[Url]) {
 pub fn open_waiting(app: &AppHandle) {
     let waiting = app.state::<Waiting>();
     let files = std::mem::take(&mut *waiting.0.lock().unwrap_or_else(PoisonError::into_inner));
+    open_all(app, files);
+}
+
+/// Opens each file in its own editor.
+pub fn open_all(app: &AppHandle, files: Vec<PathBuf>) {
     for file in files {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(error) = open_flick_file(app.clone(), file).await {
+            if let Err(error) = open_in_editor(app.clone(), file).await {
                 thumbnails::show_notice(&app, error);
             }
         });

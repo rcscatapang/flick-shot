@@ -46,7 +46,6 @@ export function AreaEditor({ area, scale, ratio, onChange }: Props) {
       {HANDLES.map((handle) => (
         <div
           key={handle}
-          data-handle={handle}
           className={`absolute size-3 -translate-1/2 rounded-full border border-black/30 bg-white ${POSITION[handle]}`}
           onPointerDown={(event) =>
             drag(event, (_, to) =>

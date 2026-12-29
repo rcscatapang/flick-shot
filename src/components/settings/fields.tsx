@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 
+import { Select } from "@/components/select";
 import { cn } from "@/lib/utils";
 
 export function Group({
@@ -10,9 +11,11 @@ export function Group({
   children: ReactNode;
 }) {
   return (
-    <section className="mb-7">
-      <h2 className="mb-2 text-sm font-semibold">{title}</h2>
-      <div className="divide-y rounded-lg border bg-card">{children}</div>
+    <section className="mb-5">
+      <h2 className="mb-2 px-3 font-semibold">{title}</h2>
+      <div className="rounded-xl bg-group shadow-[inset_0_0_0_0.5px_var(--border)] [&>*+*]:before:absolute [&>*+*]:before:inset-x-3 [&>*+*]:before:top-0 [&>*+*]:before:border-t [&>*+*]:before:border-border">
+        {children}
+      </div>
     </section>
   );
 }
@@ -28,10 +31,12 @@ interface RowProps {
 
 export function Row({ label, hint, htmlFor, error, children }: RowProps) {
   return (
-    <div className="flex min-h-11 items-center justify-between gap-6 px-3.5 py-2 text-sm">
+    <div className="relative flex min-h-10 items-center justify-between gap-6 px-3 py-1.5">
       <div className="min-w-0">
         <label htmlFor={htmlFor}>{label}</label>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        {hint && (
+          <p className="text-xs wrap-anywhere text-muted-foreground">{hint}</p>
+        )}
         {error && (
           <p role="alert" className="text-xs text-destructive">
             {error}
@@ -46,14 +51,15 @@ export function Row({ label, hint, htmlFor, error, children }: RowProps) {
 interface ToggleProps {
   label: string;
   hint?: string;
+  error?: string | null;
   checked: boolean;
   onChange: (checked: boolean) => void;
 }
 
-export function Toggle({ label, hint, checked, onChange }: ToggleProps) {
+export function Toggle({ label, hint, error, checked, onChange }: ToggleProps) {
   const id = useId();
   return (
-    <Row label={label} hint={hint} htmlFor={id}>
+    <Row label={label} hint={hint} htmlFor={id} error={error}>
       <button
         id={id}
         type="button"
@@ -61,14 +67,14 @@ export function Toggle({ label, hint, checked, onChange }: ToggleProps) {
         aria-checked={checked}
         onClick={() => onChange(!checked)}
         className={cn(
-          "h-5 w-9 rounded-full p-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          checked ? "bg-primary" : "bg-input",
+          "h-5 w-10 rounded-full p-0.5 transition-colors duration-150 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+          checked ? "bg-primary behind:bg-fill-strong" : "bg-fill-strong",
         )}
       >
         <span
           className={cn(
-            "block size-4 rounded-full bg-white shadow-sm transition-transform",
-            checked && "translate-x-4",
+            "block h-4 w-6 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.25)] transition-transform duration-150 ease-out",
+            checked && "translate-x-3",
           )}
         />
       </button>
@@ -94,18 +100,17 @@ export function Choice<T extends string>({
   const id = useId();
   return (
     <Row label={label} hint={hint} htmlFor={id}>
-      <select
+      <Select
         id={id}
         value={value}
         onChange={(event) => onChange(event.target.value as T)}
-        className="h-7 rounded-md border border-input bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {Object.entries<string>(options).map(([name, text]) => (
           <option key={name} value={name}>
             {text}
           </option>
         ))}
-      </select>
+      </Select>
     </Row>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
-import { invoke } from "@tauri-apps/api/core";
+
+import { isPointed } from "@/lib/pointed";
 
 /** How long to wait before looking again, while the pointer is on the cards. */
 const RETRY = 1000;
@@ -10,8 +11,8 @@ export function useAutoClose(
   busy: boolean,
   onClose: () => void,
 ) {
-  const closeIfUnused = useEffectEvent(async () => {
-    if (busy || (await invoke<boolean>("pointer_on_thumbnails"))) return false;
+  const closeIfUnused = useEffectEvent(() => {
+    if (busy || isPointed()) return false;
     onClose();
     return true;
   });
@@ -19,14 +20,9 @@ export function useAutoClose(
   useEffect(() => {
     if (seconds === null) return;
     let timer = setTimeout(check, seconds * 1000);
-    let stopped = false;
-    async function check() {
-      const closed = await closeIfUnused();
-      if (!closed && !stopped) timer = setTimeout(check, RETRY);
+    function check() {
+      if (!closeIfUnused()) timer = setTimeout(check, RETRY);
     }
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
+    return () => clearTimeout(timer);
   }, [seconds]);
 }

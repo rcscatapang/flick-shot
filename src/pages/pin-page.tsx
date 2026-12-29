@@ -8,12 +8,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-const ARROWS: Record<string, [right: number, down: number]> = {
-  ArrowLeft: [-1, 0],
-  ArrowRight: [1, 0],
-  ArrowUp: [0, -1],
-  ArrowDown: [0, 1],
-};
+import { ARROWS } from "@/lib/keys";
 
 /** How much one unit of scrolling changes the size. */
 const SCROLL_SPEED = 0.004;
@@ -22,6 +17,7 @@ const SCROLL_SPEED = 0.004;
 export default function PinPage() {
   const scrolled = useRef(0);
   const corner = useRef<{ x: number; width: number } | null>(null);
+  const wantedWidth = useRef<number | null>(null);
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const arrow = ARROWS[event.key];
@@ -71,8 +67,14 @@ export default function PinPage() {
   function resize(event: PointerEvent) {
     const start = corner.current;
     if (!start) return;
-    const width = start.width + event.screenX - start.x;
-    void invoke("resize_pin", { width, anchor: "topLeft" });
+    const waiting = wantedWidth.current !== null;
+    wantedWidth.current = start.width + event.screenX - start.x;
+    if (waiting) return;
+    requestAnimationFrame(() => {
+      const width = wantedWidth.current;
+      wantedWidth.current = null;
+      void invoke("resize_pin", { width, anchor: "topLeft" });
+    });
   }
 
   return (

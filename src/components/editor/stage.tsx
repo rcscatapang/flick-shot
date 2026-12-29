@@ -106,6 +106,10 @@ export function Stage({
   const drawing = useRef<HTMLCanvasElement>(null);
   const backdrop = useRef<HTMLCanvasElement>(null);
   const gesture = useRef<Gesture | null>(null);
+  // The pointer moves more often than the screen changes, so the newest draft
+  // waits here for the next frame.
+  const newest = useRef<Document | null>(null);
+  const nextFrame = useRef(0);
   const [draft, setDraft] = useState<Document | null>(null);
   const [editing, setEditing] = useState<Text | null>(null);
 
@@ -179,6 +183,26 @@ export function Stage({
     );
   }
 
+  function showDraft(next: Document) {
+    newest.current = next;
+    if (nextFrame.current !== 0) return;
+    nextFrame.current = requestAnimationFrame(() => {
+      nextFrame.current = 0;
+      setDraft(newest.current);
+    });
+  }
+
+  /** Returns the newest draft, which may not have been on screen yet. */
+  function endGesture(): Document | null {
+    const last = newest.current;
+    cancelAnimationFrame(nextFrame.current);
+    nextFrame.current = 0;
+    newest.current = null;
+    gesture.current = null;
+    setDraft(null);
+    return last;
+  }
+
   function press(event: PointerEvent) {
     if (event.button !== 0 || editing) return;
     // Without this, the click would take the focus from the text that it opens.
@@ -199,7 +223,7 @@ export function Stage({
       if (!annotation) return;
       onSelect(null);
       gesture.current = { kind: "create", start: at, annotation };
-      setDraft(addAnnotation(document, annotation));
+      showDraft(addAnnotation(document, annotation));
     }
   }
 
@@ -230,7 +254,7 @@ export function Stage({
           document,
           regular,
         );
-        return setDraft(addAnnotation(document, active.annotation));
+        return showDraft(addAnnotation(document, active.annotation));
       }
       case "move": {
         const right = at.x - active.start.x;
@@ -239,12 +263,12 @@ export function Stage({
           x: x + right,
           y: y + down,
         }));
-        return setDraft(replaceAnnotation(document, moved));
+        return showDraft(replaceAnnotation(document, moved));
       }
       case "handle": {
         const { annotation, name } = active;
         const changed = moveHandle(annotation, name, at, size, regular);
-        return setDraft(replaceAnnotation(document, changed));
+        return showDraft(replaceAnnotation(document, changed));
       }
       case "crop":
         return setCrop(areaBetween(active.start, at, size, cropRatio));
@@ -257,23 +281,23 @@ export function Stage({
 
   function setCrop(area: Area) {
     const whole = wholePixels(area, { x: 0, y: 0, ...size });
-    setDraft({ ...document, crop: whole });
+    showDraft({ ...document, crop: whole });
   }
 
   function release() {
     const active = gesture.current;
-    gesture.current = null;
-    setDraft(null);
-    if (!active || !draft) return;
+    const last = endGesture();
+    if (!active || !last) return;
     const smallest = 3 / zoom;
     if (active.kind === "create") {
       if (!isWorthKeeping(active.annotation, smallest)) return;
       onSelect(active.annotation.id);
     }
-    const isCrop = active.kind === "crop" || active.kind === "cropHandle";
-    if (isCrop && (!crop || crop.width < smallest || crop.height < smallest))
-      return;
-    onChange(draft);
+    if (active.kind === "crop" || active.kind === "cropHandle") {
+      const { width, height } = visibleArea(last);
+      if (width < smallest || height < smallest) return;
+    }
+    onChange(last);
   }
 
   function finishText(annotation: Text) {
@@ -330,11 +354,9 @@ export function Stage({
     ? undefined
     : current.annotations.find(({ id }) => id === selected);
   const cropArea = crop ?? { x: 0, y: 0, ...size };
-  const handles = cropping
-    ? areaHandles(cropArea)
-    : chosen && !editing
-      ? handlesOf(chosen)
-      : [];
+  let handles: { name: HandleName; at: Point }[] = [];
+  if (cropping) handles = areaHandles(cropArea);
+  else if (chosen && !editing) handles = handlesOf(chosen);
 
   function pressHandle(event: PointerEvent, name: HandleName) {
     event.stopPropagation();
@@ -387,10 +409,7 @@ export function Stage({
         onPointerDown={press}
         onPointerMove={move}
         onPointerUp={release}
-        onPointerCancel={() => {
-          gesture.current = null;
-          setDraft(null);
-        }}
+        onPointerCancel={endGesture}
         onDoubleClick={(event) => {
           const hit = hitAt(toImage(event));
           if (tool === "select" && hit?.kind === "text") setEditing(hit);
@@ -429,7 +448,6 @@ export function Stage({
         {handles.map(({ name, at }) => (
           <div
             key={name}
-            data-handle={name}
             onPointerDown={(event) => pressHandle(event, name)}
             className="absolute -m-1.5 size-3 rounded-full border-2 border-white bg-primary shadow-sm"
             style={{

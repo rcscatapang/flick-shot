@@ -16,16 +16,28 @@
       {
         "label": "main",
         "title": "Flick",
-        "width": 968,
-        "height": 620,
+        "width": 980,
+        "height": 640,
         "center": true,
         "visible": false,
-        "minWidth": 680,
-        "minHeight": 480
+        "minWidth": 720,
+        "minHeight": 440,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 21,
+          "y": 32
+        },
+        "transparent": true,
+        "windowEffects": {
+          "effects": [
+            "sidebar"
+          ]
+        }
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: symbol:; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
   "bundle": {

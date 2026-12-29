@@ -2,23 +2,27 @@
 
 use std::{
     fs, io,
-    path::{Component, PathBuf},
+    path::PathBuf,
+    ptr::NonNull,
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
+use block2::RcBlock;
 use drag::{DragItem, DragResult, Image};
 use objc2::MainThreadMarker;
-use objc2_app_kit::NSEvent;
+use objc2_app_kit::{NSEvent, NSEventMask};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use serde::Serialize;
 use tauri::{async_runtime::channel, ipc::Response, AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_nspanel::{ManagerExt, PanelLevel};
 
 use crate::{
-    capture, history,
+    capture,
+    geometry::{Point, Rect},
+    history,
     library::{self, Record},
     output, panels,
-    picture::Format,
+    picture::{Format, Picture},
     screen,
     settings::{self, Corner},
     text::Found,
@@ -26,8 +30,7 @@ use crate::{
 
 pub const LABEL: &str = "thumbnails";
 const CHANGED_EVENT: &str = "thumbnails-changed";
-/// Between the thumbnails and the edges of the screen, in points.
-const MARGIN: f64 = 12.0;
+const POINTER_EVENT: &str = "thumbnails-pointer";
 /// The picture that follows the pointer during a drag, in pixels.
 const DRAG_IMAGE: usize = 320;
 
@@ -41,6 +44,8 @@ pub enum Card {
     Notice {
         key: u64,
         text: String,
+        /// Nothing is lost if a person misses it, so it closes by itself.
+        passing: bool,
     },
     Text {
         key: u64,
@@ -75,11 +80,15 @@ struct Stack {
 }
 
 #[derive(Default)]
-pub struct Thumbnails(Mutex<Stack>);
+pub struct Thumbnails {
+    stack: Mutex<Stack>,
+    /// Where the page last heard that the pointer is.
+    pointer: Mutex<Option<Point>>,
+}
 
 impl Thumbnails {
     fn lock(&self) -> MutexGuard<'_, Stack> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.stack.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -93,11 +102,20 @@ pub fn show_capture(app: &AppHandle, record: Record, display: u32) {
 }
 
 /// Tells a person something that has no capture to go with it, such as an error.
+/// It stays until they close it.
 pub fn show_notice(app: &AppHandle, text: impl Into<String>) {
-    let text = text.into();
+    add_notice(app, text.into(), false);
+}
+
+pub fn show_passing_notice(app: &AppHandle, text: impl Into<String>) {
+    add_notice(app, text.into(), true);
+}
+
+fn add_notice(app: &AppHandle, text: String, passing: bool) {
     add(app, screen::display_with_pointer(), |key| Card::Notice {
         key,
         text,
+        passing,
     });
 }
 
@@ -196,14 +214,15 @@ pub fn forget(app: &AppHandle, id: i64) {
     }
 }
 
-/// The corner of the display, without the Dock and the menu bar.
+/// The corner of the display, without the Dock and the menu bar. The page keeps
+/// its cards away from the edges itself, because their shadows need that room.
 fn frame(visible: NSRect, size: NSSize, corner: Corner) -> NSRect {
-    let width = size.width.min(visible.size.width - 2.0 * MARGIN);
-    let height = size.height.min(visible.size.height - 2.0 * MARGIN);
-    let left = visible.origin.x + MARGIN;
-    let right = visible.origin.x + visible.size.width - width - MARGIN;
-    let bottom = visible.origin.y + MARGIN;
-    let top = visible.origin.y + visible.size.height - height - MARGIN;
+    let width = size.width.min(visible.size.width);
+    let height = size.height.min(visible.size.height);
+    let left = visible.origin.x;
+    let right = visible.origin.x + visible.size.width - width;
+    let bottom = visible.origin.y;
+    let top = visible.origin.y + visible.size.height - height;
     let (x, y) = match corner {
         Corner::BottomLeft => (left, bottom),
         Corner::BottomRight => (right, bottom),
@@ -235,6 +254,7 @@ pub fn fit_thumbnails(app: AppHandle, width: f64, height: f64) -> Result<(), Str
     let stack = thumbnails.lock();
     if stack.cards.is_empty() || height <= 0.0 {
         panel.hide();
+        send_pointer(&app, None);
         return Ok(());
     }
     let screen = screen::screen_of(Some(stack.display), mtm).ok_or("no display is connected")?;
@@ -242,6 +262,8 @@ pub fn fit_thumbnails(app: AppHandle, width: f64, height: f64) -> Result<(), Str
     let frame = frame(screen.visibleFrame(), NSSize::new(width, height), corner);
     panel.as_panel().setFrame_display(frame, true);
     panel.show();
+    // The pointer is at another place in the new frame.
+    send_pointer(&app, pointer(&app));
     Ok(())
 }
 
@@ -252,47 +274,100 @@ pub fn capture_preview(app: AppHandle, id: i64) -> Result<Response, String> {
     Ok(Response::new(png))
 }
 
-/// Whether the pointer is on the thumbnails. The page cannot know, because
-/// WebKit reports no movement to a window without the keys.
-#[tauri::command]
-pub fn pointer_on_thumbnails(app: AppHandle) -> bool {
-    let Ok(panel) = app.get_webview_panel(LABEL) else {
-        return false;
-    };
+/// Tells the page where the pointer is on the thumbnails, from their top left
+/// corner. WebKit reports no movement to a window without the keys.
+pub fn follow_pointer(app: &AppHandle) {
+    let handle = app.clone();
+    let elsewhere =
+        RcBlock::new(move |_: NonNull<NSEvent>| send_pointer(&handle, pointer(&handle)));
+    let handle = app.clone();
+    let here = RcBlock::new(move |event: NonNull<NSEvent>| {
+        send_pointer(&handle, pointer(&handle));
+        event.as_ptr()
+    });
+    let moves = NSEventMask::MouseMoved | NSEventMask::LeftMouseDragged;
+    // The first gets the events of other apps, and the second those of Flick.
+    // They stay until Flick ends.
+    let monitors = [
+        NSEvent::addGlobalMonitorForEventsMatchingMask_handler(moves, &elsewhere),
+        // SAFETY: the block returns the event that it got.
+        unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(moves, &here) },
+    ];
+    if monitors.iter().any(Option::is_none) {
+        eprintln!("macOS does not say where the pointer is, so thumbnails show no buttons");
+    }
+}
+
+/// Does nothing while the pointer moves outside the thumbnails.
+fn send_pointer(app: &AppHandle, at: Option<Point>) {
+    let thumbnails = app.state::<Thumbnails>();
+    let mut last = thumbnails
+        .pointer
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if *last == at {
+        return;
+    }
+    *last = at;
+    if let Err(error) = app.emit_to(LABEL, POINTER_EVENT, at) {
+        eprintln!("could not follow the pointer: {error}");
+    }
+}
+
+/// `None` if the pointer is not on the thumbnails.
+fn pointer(app: &AppHandle) -> Option<Point> {
+    let panel = app.get_webview_panel(LABEL).ok()?;
+    if !panel.is_visible() {
+        return None;
+    }
     let frame = panel.as_panel().frame();
-    let pointer = NSEvent::mouseLocation();
-    panel.is_visible()
-        && (frame.origin.x..frame.origin.x + frame.size.width).contains(&pointer.x)
-        && (frame.origin.y..frame.origin.y + frame.size.height).contains(&pointer.y)
+    let at = NSEvent::mouseLocation();
+    // AppKit counts from the bottom.
+    let at = Point {
+        x: at.x - frame.origin.x,
+        y: frame.origin.y + frame.size.height - at.y,
+    };
+    at.on(Rect {
+        x: 0.0,
+        y: 0.0,
+        width: frame.size.width,
+        height: frame.size.height,
+    })
 }
 
 /// Writes the file that a drag will carry. Each drag gets its own folder,
 /// because an app can still be reading the file of the last one.
-#[tauri::command(async)]
-pub fn prepare_drag(app: AppHandle, id: i64) -> Result<PathBuf, String> {
-    let folder = drag_folder(&app)
+fn write_drag(app: &AppHandle, id: i64) -> Result<PathBuf, String> {
+    let folder = drag_folder(app)
         .map_err(|e| e.to_string())?
         .join(id.to_string())
         .join(capture::now().to_string());
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    output::save_to(&app, id, &folder)
+    output::save_to(app, id, &folder)
 }
 
-/// Hands `file` to the system's drag and drop. Returns once the drag is over,
-/// and says whether another app took the file.
-#[tauri::command]
-pub async fn drag_capture(window: WebviewWindow, id: i64, file: PathBuf) -> Result<bool, String> {
-    let app = window.app_handle().clone();
-    let folder = drag_folder(&app).map_err(|e| e.to_string())?;
-    if !file.starts_with(&folder) || file.components().any(|part| part == Component::ParentDir) {
-        return Err("This file does not belong to a capture.".to_owned());
-    }
-    let image = library::picture(&app, id)?
-        .fit(DRAG_IMAGE)
+fn drag_image(app: &AppHandle, id: i64) -> Result<Vec<u8>, String> {
+    let preview = library::with(app, |library| library.preview_png(id))?;
+    Picture::decode(&preview)
+        .and_then(|preview| preview.fit(DRAG_IMAGE))
         .and_then(|small| small.encode(Format::Png, 2.0))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
+
+/// Hands the capture to the system's drag and drop as a file. Returns once the
+/// drag is over, and says whether another app took the file.
+#[tauri::command]
+pub async fn drag_capture(window: WebviewWindow, id: i64) -> Result<bool, String> {
+    let app = window.app_handle().clone();
+    let file = write_drag(&app, id)?;
+    let image = drag_image(&app, id)?;
     let (sender, mut ended) = channel(1);
     let start = move || {
+        // The person let go while the file was written.
+        if NSEvent::pressedMouseButtons() & 1 == 0 {
+            let _ = sender.try_send(false);
+            return;
+        }
         let result = drag::start_drag(
             &window,
             DragItem::Files(vec![file]),
@@ -354,12 +429,12 @@ mod tests {
             Corner::TopRight,
         ] {
             let frame = frame(visible, tall, corner);
-            assert_eq!((frame.origin.y, frame.size.height), (92.0, 946.0));
+            assert_eq!((frame.origin.y, frame.size.height), (80.0, 970.0));
         }
         let small = NSSize::new(200.0, 100.0);
         assert_eq!(
             frame(visible, small, Corner::TopRight).origin,
-            NSPoint::new(-212.0, 938.0)
+            NSPoint::new(-200.0, 950.0)
         );
     }
 }

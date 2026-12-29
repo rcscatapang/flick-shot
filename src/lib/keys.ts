@@ -1,3 +1,11 @@
+/** Where each arrow key points. */
+export const ARROWS: Record<string, [right: number, down: number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
 const MODIFIERS = [
   ["Control", "⌃"],
   ["Alt", "⌥"],

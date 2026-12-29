@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { X } from "lucide-react";
 
 import { Button } from "@/components/button";
+import { Icon } from "@/components/icon";
 import { Row } from "@/components/settings/fields";
 import { formatKeys, keysOf } from "@/lib/keys";
 import type { Tool } from "@/lib/selection";
+import { cn } from "@/lib/utils";
 
 interface Props {
   tool: Tool;
@@ -46,23 +47,31 @@ export function ShortcutRow({ tool, label, keys }: Props) {
     };
   }, [recording]);
 
+  let shown = keys ? formatKeys(keys) : "None";
+  if (recording) shown = "Press keys…";
+
   return (
     <Row label={label} error={error}>
       <Button
         aria-label={`Change the shortcut for ${label}`}
-        className="min-w-24"
+        className={cn(
+          "min-w-24 tabular-nums",
+          recording && "text-muted-foreground ring-3 ring-ring/50",
+          !keys && "text-muted-foreground",
+        )}
         onClick={() => setRecording(!recording)}
       >
-        {recording ? "Press keys…" : keys ? formatKeys(keys) : "None"}
+        {shown}
       </Button>
       <Button
         variant="ghost"
         aria-label={`Turn off the shortcut for ${label}`}
-        className="w-7 px-0"
+        title="Turn off"
+        className="-mr-1 w-6 px-0 text-muted-foreground"
         disabled={!keys}
         onClick={() => void change(null)}
       >
-        <X />
+        <Icon name="xmark.circle.fill" size={13} />
       </Button>
     </Row>
   );

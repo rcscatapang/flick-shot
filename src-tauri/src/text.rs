@@ -109,7 +109,7 @@ fn announce_if_slow(app: &AppHandle) -> Sender<()> {
     let app = app.clone();
     thread::spawn(move || {
         if waiting.recv_timeout(PATIENCE) == Err(RecvTimeoutError::Timeout) {
-            thumbnails::show_notice(&app, "Reading the text. The first time takes longer.");
+            thumbnails::show_passing_notice(&app, "Reading the text. The first time takes longer.");
         }
     });
     finished

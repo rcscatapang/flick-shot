@@ -1,20 +1,3 @@
-import {
-  ArrowUpRight,
-  Circle,
-  Crop,
-  Focus,
-  Hash,
-  Highlighter,
-  Minus,
-  MousePointer2,
-  Pencil,
-  ScanEye,
-  Square,
-  Type,
-  Wallpaper,
-  type LucideIcon,
-} from "lucide-react";
-
 import type { Kind, RedactionMethod, TextStyle } from "@/lib/editor/document";
 
 export type EditorTool =
@@ -25,22 +8,54 @@ export const TOOLS: {
   label: string;
   /** Pressed without Command, Option, or Control. */
   key: string;
-  icon: LucideIcon;
+  /** An SF Symbol. */
+  icon: string;
+  /** A line comes before it. */
+  startsGroup?: boolean;
 }[] = [
-  { name: "select", label: "Select", key: "v", icon: MousePointer2 },
-  { name: "crop", label: "Crop and turn", key: "c", icon: Crop },
-  { name: "background", label: "Background", key: "b", icon: Wallpaper },
-  { name: "arrow", label: "Arrow", key: "a", icon: ArrowUpRight },
-  { name: "line", label: "Line", key: "l", icon: Minus },
-  { name: "rectangle", label: "Rectangle", key: "r", icon: Square },
-  { name: "filled", label: "Filled rectangle", key: "f", icon: Square },
-  { name: "ellipse", label: "Ellipse", key: "e", icon: Circle },
-  { name: "pencil", label: "Pencil", key: "p", icon: Pencil },
-  { name: "highlighter", label: "Highlighter", key: "h", icon: Highlighter },
-  { name: "text", label: "Text", key: "t", icon: Type },
-  { name: "counter", label: "Counter", key: "n", icon: Hash },
-  { name: "spotlight", label: "Spotlight", key: "s", icon: Focus },
-  { name: "redaction", label: "Redact", key: "x", icon: ScanEye },
+  { name: "select", label: "Select", key: "v", icon: "cursorarrow" },
+  { name: "crop", label: "Crop and turn", key: "c", icon: "crop" },
+  { name: "background", label: "Background", key: "b", icon: "photo.artframe" },
+  {
+    name: "arrow",
+    label: "Arrow",
+    key: "a",
+    icon: "arrow.up.right",
+    startsGroup: true,
+  },
+  { name: "line", label: "Line", key: "l", icon: "line.diagonal" },
+  { name: "rectangle", label: "Rectangle", key: "r", icon: "rectangle" },
+  {
+    name: "filled",
+    label: "Filled rectangle",
+    key: "f",
+    icon: "rectangle.fill",
+  },
+  { name: "ellipse", label: "Ellipse", key: "e", icon: "circle" },
+  {
+    name: "pencil",
+    label: "Pencil",
+    key: "p",
+    icon: "scribble",
+    startsGroup: true,
+  },
+  { name: "highlighter", label: "Highlighter", key: "h", icon: "highlighter" },
+  {
+    name: "text",
+    label: "Text",
+    key: "t",
+    icon: "textformat",
+    startsGroup: true,
+  },
+  { name: "counter", label: "Counter", key: "n", icon: "1.circle" },
+  {
+    name: "spotlight",
+    label: "Spotlight",
+    key: "s",
+    icon: "flashlight.on.fill",
+    startsGroup: true,
+  },
+  { name: "redaction", label: "Redact", key: "x", icon: "eye.slash" },
 ];
 
 /** What a new annotation looks like. */
