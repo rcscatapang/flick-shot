@@ -389,6 +389,24 @@ mod tests {
     }
 
     #[test]
+    fn an_imported_capture_is_a_new_one_with_the_same_contents() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path()).unwrap();
+        let library = Library::new(&store, folder.path().join("captures"));
+        let id = library.add(&capture(), entry(1000)).unwrap().id;
+        let edited = picture_of(1, 1, &[7, 7, 7, 255]);
+        library.save_edit(id, "{}", &edited, true).unwrap();
+        let contents = library.contents(id).unwrap();
+
+        let copy = library.import(&contents, 5000, true).unwrap();
+        assert_ne!(copy.id, id);
+        assert!(copy.redacted);
+        assert_eq!(copy.taken_at, 500);
+        assert_eq!(library.added_before(5000).unwrap(), [id]);
+        assert_eq!(library.contents(copy.id).unwrap(), contents);
+    }
+
+    #[test]
     fn a_preview_follows_an_edit() {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path()).unwrap();

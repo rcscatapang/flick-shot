@@ -170,7 +170,24 @@ test("a saved document is read again, and a damaged one is refused", () => {
         fill: { kind: "color", color: "x" },
       },
     },
+    {
+      background: {
+        ...DEFAULT_BACKGROUND,
+        fill: { kind: "image", source: "https://a.b/c.png", from: "desktop" },
+      },
+    },
     { annotations: [{ ...redaction, kind: "unknown" }] },
+    { annotations: [{ ...redaction, kind: "pencil", points: [] }] },
+    {
+      annotations: [
+        {
+          ...redaction,
+          kind: "image",
+          orientation: { turns: 0, flipped: false },
+          source: "https://a.b/c.png",
+        },
+      ],
+    },
     {
       annotations: [
         { ...redaction, area: { x: 0, y: 0, width: null, height: 1 } },

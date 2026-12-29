@@ -201,6 +201,14 @@ mod tests {
     }
 
     #[test]
+    fn rows_and_columns_can_be_swapped() {
+        let swapped = picture_of(3, 2, &PIXELS).pixels().unwrap().transposed();
+        assert_eq!((swapped.width, swapped.height), (2, 3));
+        let reds: Vec<u8> = swapped.bytes.chunks(4).map(|pixel| pixel[0]).collect();
+        assert_eq!(reds, [250, 10, 0, 40, 0, 70]);
+    }
+
+    #[test]
     fn a_small_copy_keeps_the_proportions() {
         let wide = picture_of(100, 1, &[9; 400]);
         assert_eq!(wide.fit(50).unwrap().size(), (50, 1));

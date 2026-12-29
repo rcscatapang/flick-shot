@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn a_picture_on_a_backdrop_keeps_its_pixels_and_loses_its_corners() {
         let edit = |radius| Edit {
-            frame: Some(Frame { x: 1, y: 1, radius }),
+            frame: Some(Frame { x: 1, y: 0, radius }),
             ..whole(3, 2)
         };
         let backdrop = picture_of(5, 4, &[90, 0, 0, 255].repeat(20));
@@ -194,14 +194,14 @@ mod tests {
         };
         #[rustfmt::skip]
         assert_eq!(render(0.0), [
-            9, 9, 9, 9, 9,
             9, 1, 2, 3, 9,
             9, 4, 5, 6, 9,
             9, 9, 9, 9, 9,
+            9, 9, 9, 9, 9,
         ]);
         let round = render(1.0);
-        assert_eq!(round[7], 2);
-        assert_ne!(round[6], 1);
+        assert_eq!(round[2], 2);
+        assert_ne!(round[1], 1);
     }
 
     #[test]

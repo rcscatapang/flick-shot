@@ -28,6 +28,25 @@ test("uneven space around the content becomes even", () => {
   });
 });
 
+test("almost the same color is still empty space", () => {
+  const pixels = new Uint8ClampedArray(9 * 4).fill(255);
+  pixels.fill(0, 4 * 4, 5 * 4);
+  pixels.fill(250, 0, 4);
+  const whole = { x: 0, y: 0, width: 3, height: 3 };
+  assert.deepEqual(balancedArea(pixels, whole), whole);
+  // One more empty column on the right, which is cut.
+  const wide = new Uint8ClampedArray(12 * 4).fill(255);
+  wide.fill(0, 5 * 4, 6 * 4);
+  wide.fill(250, 0, 4);
+  assert.deepEqual(balancedArea(wide, { width: 4, height: 3 }), whole);
+});
+
+test("corners are never rounder than half of a side", () => {
+  const background = { ...DEFAULT_BACKGROUND, radius: 40 };
+  assert.equal(frameOf({ width: 300, height: 30 }, background, 2).radius, 15);
+  assert.equal(frameOf({ width: 300, height: 200 }, background, 2).radius, 80);
+});
+
 test("an image of one color stays whole", () => {
   const whole = { x: 0, y: 0, width: 5, height: 4 };
   assert.deepEqual(imageWith(5, 4, [0, 0, 0, 0]), whole);

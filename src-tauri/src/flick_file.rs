@@ -260,6 +260,10 @@ mod tests {
         for bytes in [&b"no zip"[..], &good[..good.len() / 2], &changed] {
             assert!(matches!(unpack(bytes), Err(FileError::Damaged)));
         }
+        let mut tiny = contents();
+        tiny.about.scale = 0.0;
+        let tiny = unpack(&pack(&tiny).unwrap());
+        assert!(matches!(tiny, Err(FileError::Damaged)));
     }
 
     #[test]
