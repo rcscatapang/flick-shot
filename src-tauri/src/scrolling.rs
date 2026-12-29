@@ -6,13 +6,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use objc2_app_kit::NSWorkspace;
 use objc2_core_foundation::CGPoint;
 use objc2_core_graphics::{
     CGEvent, CGEventTapLocation, CGPreflightPostEventAccess, CGRequestPostEventAccess,
     CGScrollEventUnit, CGWarpMouseCursorPosition,
 };
-use objc2_foundation::{ns_string, NSURL};
+use objc2_foundation::ns_string;
 use serde::Serialize;
 use tauri::{ipc::Response, AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State};
 use tauri_nspanel::{ManagerExt, PanelLevel};
@@ -23,8 +22,8 @@ use crate::{
     capture::{self, Capture, CaptureError},
     geometry::{Point, Rect},
     library::Mode,
-    panels,
-    picture::{Format, Picture, PictureError},
+    panels, permission,
+    picture::{Format, Picture, PictureError, Pixels},
     screen::{Camera, Display},
     stitch::{Axis, Joiner, Step},
     thumbnails,
@@ -55,6 +54,9 @@ const SCROLL_PACE: Duration = Duration::from_millis(300);
 const SCROLLS_AT_END: u32 = 4;
 /// After this many pictures that do not fit, automatic scrolling gives up.
 const LOST_PICTURES: u32 = 8;
+/// After this many pictures in a row that macOS did not give, the capture ends
+/// with what it has.
+const FAILED_PICTURES: u32 = 3;
 
 #[derive(Default)]
 pub struct Scrolling(Mutex<Option<Session>>);
@@ -156,7 +158,12 @@ fn capture(app: &AppHandle, display: Display, area: Rect) -> Result<Option<Strin
         End::Lost => Some(format!(
             "The capture stops at {width} × {height} pixels, because the next part did not fit. Scroll more slowly, and select only the part that moves."
         )),
-        End::Full => Some("The capture stops at 30,000 pixels, which is the longest that Flick makes.".to_owned()),
+        End::Full => Some(format!(
+            "The capture stops at {width} × {height} pixels, which is the longest that Flick makes."
+        )),
+        End::Failed(error) => Some(format!(
+            "The capture stops at {width} × {height} pixels. {error}"
+        )),
     })
 }
 
@@ -165,6 +172,13 @@ enum End {
     Asked,
     Lost,
     Full,
+    /// The area could not be captured any more, such as after its display was
+    /// disconnected.
+    Failed(CaptureError),
+}
+
+fn shoot(camera: &Camera) -> Result<Pixels, CaptureError> {
+    Ok(camera.shoot()?.pixels()?)
 }
 
 /// Joins pictures until there is a reason to stop. `None` if the person
@@ -179,6 +193,7 @@ fn follow(
     let scrolling = app.state::<Scrolling>();
     let mut scroller = Scroller::new(area);
     let mut lost = 0;
+    let mut failed = 0;
     loop {
         let started = Instant::now();
         // Read before the picture is taken, so that the last one is complete.
@@ -186,12 +201,27 @@ fn follow(
         if order == Order::Cancel {
             return Ok(None);
         }
+        let pixels = match shoot(camera) {
+            Ok(pixels) => pixels,
+            Err(error) => {
+                failed += 1;
+                if failed >= FAILED_PICTURES || order == Order::Finish {
+                    return Ok(Some(End::Failed(error)));
+                }
+                thread::sleep(PACE);
+                continue;
+            }
+        };
+        failed = 0;
         let size = joiner.size();
-        let step = joiner.add(&camera.shoot()?.pixels()?);
+        let step = joiner.add(&pixels);
         let was_lost = lost > 0;
         lost = if step == Step::Lost { lost + 1 } else { 0 };
         if joiner.size() != size || was_lost != (lost > 0) {
-            show_progress(app, joiner, first, lost > 0)?;
+            // Without a preview, the capture itself can still go on.
+            if let Err(error) = show_progress(app, joiner, first, lost > 0) {
+                eprintln!("could not show the progress: {error}");
+            }
         }
         if step == Step::Full {
             return Ok(Some(End::Full));
@@ -396,12 +426,9 @@ pub fn cancel_scrolling(scrolling: State<Scrolling>) {
 #[tauri::command]
 pub fn scroll_automatically(app: AppHandle, automatic: bool) -> Result<(), String> {
     if automatic && !CGPreflightPostEventAccess() && !CGRequestPostEventAccess() {
-        let page = ns_string!(
+        permission::open_settings(ns_string!(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        );
-        if let Some(url) = NSURL::URLWithString(page) {
-            NSWorkspace::sharedWorkspace().openURL(&url);
-        }
+        ));
         return Err("Allow Flick under Accessibility, then try again.".to_owned());
     }
     change(&app, |progress| progress.automatic = automatic);

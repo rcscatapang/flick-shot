@@ -1,7 +1,7 @@
 //! Screen Recording access, which macOS requires for every capture.
 
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{ns_string, NSURL};
+use objc2_foundation::{ns_string, NSString, NSURL};
 use tauri::AppHandle;
 
 use crate::{
@@ -20,8 +20,13 @@ pub fn request_screen_permission() {
     if screen::request_permission() {
         return;
     }
-    let page =
-        ns_string!("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+    open_settings(ns_string!(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+    ));
+}
+
+/// Opens a page of System Settings.
+pub fn open_settings(page: &NSString) {
     if let Some(url) = NSURL::URLWithString(page) {
         NSWorkspace::sharedWorkspace().openURL(&url);
     }
