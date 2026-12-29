@@ -54,6 +54,12 @@ const ARROWS: Record<string, [right: number, down: number]> = {
   ArrowDown: [0, 1],
 };
 
+/**
+ * In pixels. WebKit draws nothing on a canvas with more than 268 million, and
+ * the stage has up to three that use four bytes for each pixel.
+ */
+const MAX_CANVAS = 100_000_000;
+
 interface Props {
   record: CaptureRecord;
   image: HTMLImageElement;
@@ -85,6 +91,11 @@ export function Editor({ record, image, document: opened }: Props) {
     room.height / visible.height,
   );
   const zoom = ownZoom ?? Math.max(Math.min(fit, actualSize), 0.01);
+  const maxZoom = Math.min(
+    8 * actualSize,
+    Math.sqrt(MAX_CANVAS / (visible.width * visible.height)) /
+      window.devicePixelRatio,
+  );
 
   function change(next: Document) {
     setHistory((before) => addToHistory(before, next));
@@ -232,10 +243,10 @@ export function Editor({ record, image, document: opened }: Props) {
     c: (shift) => (shift ? copyText() : copy()),
     s: (shift) => (shift ? saveEditable() : save()),
     enter: done,
-    "=": () => setOwnZoom(Math.min(zoom * 1.25, 8 * actualSize)),
+    "=": () => setOwnZoom(Math.min(zoom * 1.25, maxZoom)),
     "-": () => setOwnZoom(Math.max(zoom / 1.25, 0.02)),
     "0": () => setOwnZoom(null),
-    "1": () => setOwnZoom(actualSize),
+    "1": () => setOwnZoom(Math.min(actualSize, maxZoom)),
   };
   useEffect(() => {
     window.addEventListener("keydown", onKey);
