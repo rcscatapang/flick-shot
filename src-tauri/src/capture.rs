@@ -1,6 +1,7 @@
 //! Takes one capture and hands it on.
 
-use objc2_foundation::NSDate;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -9,11 +10,13 @@ use crate::{
     clipboard,
     clipboard::ClipboardError,
     geometry::Rect,
+    library::{self, LibraryError, Mode},
     output::{self, OutputError},
     picture::{Picture, PictureError},
     screen::{self, Frozen, ScreenError},
     settings,
     store::Store,
+    thumbnails,
 };
 
 const LAST_AREA: &str = "last_area";
@@ -35,6 +38,10 @@ pub enum CaptureError {
     Clipboard(#[from] ClipboardError),
     #[error(transparent)]
     Output(#[from] OutputError),
+    #[error(transparent)]
+    Library(#[from] LibraryError),
+    #[error(transparent)]
+    App(#[from] tauri::Error),
     #[error("The area is empty.")]
     EmptyArea,
     #[error("The display is not connected.")]
@@ -61,6 +68,7 @@ pub struct Capture {
     pub picture: Picture,
     /// Pixels per point.
     pub scale: f64,
+    pub mode: Mode,
 }
 
 /// The area that "Capture Last Area" takes again.
@@ -82,25 +90,30 @@ pub fn last_area(app: &AppHandle) -> Option<LastArea> {
 
 pub fn take(app: &AppHandle, frozen: &Frozen, target: Target) -> Result<Capture, CaptureError> {
     let scale = frozen.display.scale;
-    let picture = match target {
+    let (picture, mode) = match target {
         Target::Area { area } => {
             let pixels = area
                 .to_pixels(scale, frozen.picture.size())
                 .ok_or(CaptureError::EmptyArea)?;
             remember_area(app, frozen, area);
-            frozen.picture.crop(pixels)?
+            (frozen.picture.crop(pixels)?, Mode::Area)
         }
         Target::Window { id, shadow } => {
             let window = screen::capture_window(id)?;
-            if shadow {
+            let picture = if shadow {
                 add_shadow(&window, scale)?
             } else {
                 window
-            }
+            };
+            (picture, Mode::Window)
         }
-        Target::Fullscreen => frozen.picture.clone(),
+        Target::Fullscreen => (frozen.picture.clone(), Mode::Fullscreen),
     };
-    Ok(Capture { picture, scale })
+    Ok(Capture {
+        picture,
+        scale,
+        mode,
+    })
 }
 
 fn remember_area(app: &AppHandle, frozen: &Frozen, area: Rect) {
@@ -126,21 +139,28 @@ fn add_shadow(window: &Picture, scale: f64) -> Result<Picture, PictureError> {
     canvas.into_picture()
 }
 
-/// Does what the settings say should happen after a capture.
-pub fn deliver(app: &AppHandle, capture: &Capture) -> Result<(), CaptureError> {
+/// Does what the settings say should happen after a capture. It is stored first,
+/// so that a full clipboard or a missing folder never loses it.
+pub fn deliver(app: &AppHandle, capture: &Capture, display: u32) -> Result<(), CaptureError> {
     let settings = settings::current(app);
+    let record = library::of(app)?.add(capture, now())?;
+    let name = output::file_name(record.taken_at);
+    if settings.show_thumbnail {
+        thumbnails::show_capture(app, record, display);
+    }
     if settings.copy_after_capture {
         let png = output::for_clipboard(&capture.picture, capture.scale, &settings)?;
         clipboard::copy_png(&png)?;
     }
     if settings.save_after_capture {
-        output::save(
-            &capture.picture,
-            capture.scale,
-            &settings,
-            &settings.folder,
-            &output::file_name(&NSDate::now()),
-        )?;
+        let folder = &settings.folder;
+        output::save(&capture.picture, capture.scale, &settings, folder, &name)?;
     }
     Ok(())
+}
+
+/// Milliseconds since 1970.
+pub fn now() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |time| time.as_millis() as i64)
 }

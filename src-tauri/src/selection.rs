@@ -16,7 +16,7 @@ use objc2_app_kit::{
     NSWindowOrderingMode,
 };
 use objc2_core_graphics::CGImage;
-use objc2_foundation::{ns_string, NSNumber};
+use objc2_foundation::ns_string;
 use serde::{Deserialize, Serialize};
 use tauri::{
     async_runtime::spawn_blocking, ipc::Response, AppHandle, Emitter, Manager, State, WebviewWindow,
@@ -30,7 +30,7 @@ use crate::{
     panels,
     picture::{Format, Picture},
     screen::{self, Display, Frozen, Window},
-    settings, windows,
+    settings, thumbnails, windows,
 };
 
 const LABEL: &str = "selection-";
@@ -140,7 +140,7 @@ pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     };
     for screen in NSScreen::screens(mtm) {
-        if let Some(id) = display_id(&screen) {
+        if let Some(id) = screen::id_of(&screen) {
             panels::get_or_create(app, &label(id), PanelLevel::ScreenSaver)?;
         }
     }
@@ -170,8 +170,8 @@ pub fn start(app: &AppHandle, tool: Tool) {
     let app = app.clone();
     spawn_blocking(move || {
         if let Err(error) = freeze_and_continue(&app, tool, pressed) {
-            eprintln!("could not capture the screen: {error}");
             close(&app);
+            thumbnails::show_notice(&app, error.to_string());
         }
     });
 }
@@ -199,7 +199,7 @@ fn freeze_and_continue(
     };
     if let Some((frozen, target)) = direct {
         app.state::<Selection>().replace(Session::Idle);
-        capture::deliver(app, &capture::take(app, frozen, target)?)?;
+        capture::deliver(app, &capture::take(app, frozen, target)?, frozen.display.id)?;
         return Ok(());
     }
     let open = Open {
@@ -234,7 +234,7 @@ fn freeze_and_continue(
 fn show(app: &AppHandle, open: &Open) -> tauri::Result<()> {
     let mtm = MainThreadMarker::new().expect("panels are shown on the main thread");
     for screen in NSScreen::screens(mtm) {
-        let Some(frozen) = display_id(&screen).and_then(|id| open.display(id)) else {
+        let Some(frozen) = screen::id_of(&screen).and_then(|id| open.display(id)) else {
             continue;
         };
         let label = label(frozen.display.id);
@@ -312,13 +312,6 @@ fn display_of(window: &WebviewWindow) -> Option<u32> {
     window.label().strip_prefix(LABEL)?.parse().ok()
 }
 
-fn display_id(screen: &NSScreen) -> Option<u32> {
-    let number = screen
-        .deviceDescription()
-        .objectForKey(ns_string!("NSScreenNumber"))?;
-    Some(number.downcast_ref::<NSNumber>()?.unsignedIntValue())
-}
-
 #[tauri::command]
 pub fn start_capture(app: AppHandle, tool: Tool) {
     start(&app, tool);
@@ -364,17 +357,20 @@ pub async fn finish_selection(
 ) -> Result<(), String> {
     let app = window.app_handle().clone();
     let display = display_of(&window).ok_or(CLOSED)?;
-    spawn_blocking(move || finish(&app, display, target, delay))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+    spawn_blocking(move || {
+        if let Err(error) = finish(&app, display, target, delay) {
+            thumbnails::show_notice(&app, error.to_string());
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), CaptureError> {
     let open = close(app).ok_or(CaptureError::NoDisplay)?;
     let frozen = open.display(id).ok_or(CaptureError::NoDisplay)?;
     if delay == 0 {
-        return capture::deliver(app, &capture::take(app, frozen, target)?);
+        return capture::deliver(app, &capture::take(app, frozen, target)?, id);
     }
     if !countdown::run(app, frozen.display.frame, delay) {
         return Ok(());
@@ -384,5 +380,5 @@ fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), Ca
         .iter()
         .find(|frozen| frozen.display.id == id)
         .ok_or(CaptureError::NoDisplay)?;
-    capture::deliver(app, &capture::take(app, frozen, target)?)
+    capture::deliver(app, &capture::take(app, frozen, target)?, id)
 }

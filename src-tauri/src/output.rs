@@ -124,16 +124,17 @@ fn write_new(folder: &Path, name: &str, extension: &str, bytes: &[u8]) -> io::Re
     unreachable!("the numbers do not end")
 }
 
-/// `Flick 2026-12-29 at 20.15.03`, in local time. A colon is not allowed in the
+/// `Flick 2026-12-29 at 20.15.03`, in local time, from milliseconds since 1970. A colon is not allowed in the
 /// names that Finder shows.
-pub fn file_name(taken_at: &NSDate) -> String {
+pub fn file_name(taken_at: i64) -> String {
+    let date = NSDate::dateWithTimeIntervalSince1970(taken_at as f64 / 1000.0);
     let formatter = NSDateFormatter::new();
     // Without a fixed locale, the date follows the person's calendar.
     formatter.setLocale(Some(&NSLocale::localeWithLocaleIdentifier(ns_string!(
         "en_US_POSIX"
     ))));
     formatter.setDateFormat(Some(ns_string!("yyyy-MM-dd 'at' HH.mm.ss")));
-    format!("Flick {}", formatter.stringFromDate(taken_at))
+    format!("Flick {}", formatter.stringFromDate(&date))
 }
 
 #[cfg(test)]

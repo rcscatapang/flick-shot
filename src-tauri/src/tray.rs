@@ -9,7 +9,7 @@ use tauri::{
 
 use crate::{
     selection::{self, Tool},
-    windows,
+    thumbnails, windows,
 };
 
 const CAPTURES: [(&str, &str, Tool); 5] = [
@@ -26,6 +26,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     for (id, text, _) in CAPTURES {
         menu.append(&item(id, text)?)?;
     }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&item("restore-thumbnail", "Restore Last Thumbnail")?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&item("open", "Open Flick")?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -47,6 +49,7 @@ fn on_menu_event(app: &AppHandle<Wry>, id: &str) {
         return;
     }
     match id {
+        "restore-thumbnail" => thumbnails::restore_last(app),
         "open" => windows::show_main(app),
         "quit" => app.exit(0),
         _ => {}

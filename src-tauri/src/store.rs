@@ -15,6 +15,14 @@ const SCHEMA: &str = "
         name TEXT PRIMARY KEY,
         value TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS captures (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        taken_at INTEGER NOT NULL,
+        mode TEXT NOT NULL,
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        scale REAL NOT NULL
+    ) STRICT;
 ";
 
 #[derive(Debug, thiserror::Error)]
@@ -44,7 +52,7 @@ impl Store {
         }
     }
 
-    fn connection(&self) -> MutexGuard<'_, Connection> {
+    pub fn connection(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

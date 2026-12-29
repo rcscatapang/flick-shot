@@ -5,6 +5,7 @@ const PAGES = {
   main: lazy(() => import("@/pages/main-page")),
   countdown: lazy(() => import("@/pages/countdown-page")),
   selection: lazy(() => import("@/pages/selection-page")),
+  thumbnails: lazy(() => import("@/pages/thumbnails-page")),
 };
 
 /** A window's label starts with the name of its page: `selection-1`. */

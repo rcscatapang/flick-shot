@@ -3,15 +3,16 @@
 use std::ptr::NonNull;
 
 use objc2_core_foundation::{
-    CFDictionary, CFMutableData, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
+    CFData, CFDictionary, CFMutableData, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect,
+    CGSize,
 };
 use objc2_core_graphics::CGImage;
 use objc2_image_io::{
     kCGImageDestinationLossyCompressionQuality, kCGImagePropertyDPIHeight,
-    kCGImagePropertyDPIWidth, CGImageDestination,
+    kCGImagePropertyDPIWidth, CGImageDestination, CGImageSource,
 };
 
-use crate::geometry::PixelRect;
+use crate::{canvas::Canvas, geometry::PixelRect};
 
 /// The resolution of a display with one pixel per point.
 const BASE_DPI: f64 = 72.0;
@@ -20,6 +21,8 @@ const BASE_DPI: f64 = 72.0;
 pub enum PictureError {
     #[error("The image could not be written.")]
     Encode,
+    #[error("The image could not be read.")]
+    Decode,
     #[error("The area is outside the image.")]
     Crop,
     #[error("The image could not be drawn.")]
@@ -105,6 +108,27 @@ impl Picture {
         written.then(|| data.to_vec()).ok_or(PictureError::Encode)
     }
 
+    pub fn decode(bytes: &[u8]) -> Result<Picture, PictureError> {
+        let data = CFData::from_bytes(bytes);
+        // SAFETY: no options are passed, so there is nothing of a wrong type.
+        unsafe { CGImageSource::with_data(&data, None).and_then(|s| s.image_at_index(0, None)) }
+            .map(Picture)
+            .ok_or(PictureError::Decode)
+    }
+
+    /// A copy that is at most `size` pixels wide and high.
+    pub fn fit(&self, size: usize) -> Result<Picture, PictureError> {
+        let (width, height) = self.size();
+        let ratio = size as f64 / width.max(height) as f64;
+        if ratio >= 1.0 {
+            return Ok(self.clone());
+        }
+        let shrink = |side: usize| ((side as f64 * ratio).round() as usize).max(1);
+        let canvas = Canvas::new(shrink(width), shrink(height), self)?;
+        canvas.draw_scaled(self, 0, 0, shrink(width), shrink(height));
+        canvas.into_picture()
+    }
+
     /// # Safety
     /// `image` must be null or point to a valid image.
     pub unsafe fn from_ptr(image: *mut CGImage) -> Option<Picture> {
@@ -136,10 +160,18 @@ mod tests {
     }
 
     #[test]
+    fn a_small_copy_keeps_the_proportions() {
+        let wide = picture_of(100, 1, &[9; 400]);
+        assert_eq!(wide.fit(50).unwrap().size(), (50, 1));
+        assert_eq!(wide.fit(200).unwrap().size(), (100, 1));
+    }
+
+    #[test]
     fn a_png_keeps_every_pixel_and_the_scale() {
         let png = picture_of(3, 2, &PIXELS).encode(Format::Png, 2.0).unwrap();
         // The pHYs chunk holds pixels per meter: 144 dpi is 5669.
         let chunk = png.windows(4).position(|name| name == b"pHYs").unwrap();
         assert_eq!(png[chunk + 4..chunk + 8], 5669_u32.to_be_bytes());
+        assert_eq!(pixels_of(&Picture::decode(&png).unwrap()), PIXELS);
     }
 }

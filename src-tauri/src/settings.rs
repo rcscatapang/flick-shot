@@ -31,6 +31,11 @@ pub struct Settings {
     pub scale_to_1x: bool,
     pub convert_to_srgb: bool,
     pub window_shadow: bool,
+    pub show_thumbnail: bool,
+    pub thumbnail_corner: Corner,
+    pub thumbnail_size: ThumbnailSize,
+    /// How long a thumbnail stays. `None` keeps it until it is closed.
+    pub thumbnail_seconds: Option<u32>,
     /// Keys such as `Control+Shift+Digit4`. `None` turns a shortcut off.
     pub shortcuts: BTreeMap<Tool, Option<String>>,
 }
@@ -40,6 +45,23 @@ pub struct Settings {
 pub enum FileFormat {
     Png,
     Jpeg,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Corner {
+    BottomLeft,
+    BottomRight,
+    TopLeft,
+    TopRight,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThumbnailSize {
+    Small,
+    Medium,
+    Large,
 }
 
 impl Default for Settings {
@@ -53,6 +75,10 @@ impl Default for Settings {
             scale_to_1x: false,
             convert_to_srgb: false,
             window_shadow: true,
+            show_thumbnail: true,
+            thumbnail_corner: Corner::BottomLeft,
+            thumbnail_size: ThumbnailSize::Medium,
+            thumbnail_seconds: None,
             shortcuts: shortcuts::defaults(),
         }
     }

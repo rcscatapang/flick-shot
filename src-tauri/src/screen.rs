@@ -7,11 +7,12 @@ use std::{
 
 use block2::RcBlock;
 use objc2::{rc::Retained, runtime::AnyObject, AllocAnyThread};
-use objc2_core_foundation::CGRect;
+use objc2_app_kit::NSScreen;
+use objc2_core_foundation::{CGPoint, CGRect};
 use objc2_core_graphics::{
-    CGDisplayModelNumber, CGDisplaySerialNumber, CGDisplayVendorNumber, CGEvent, CGImage,
-    CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess, CGWindowListCopyWindowInfo,
-    CGWindowListOption,
+    CGDisplayModelNumber, CGDisplaySerialNumber, CGDisplayVendorNumber, CGEvent,
+    CGGetDisplaysWithPoint, CGImage, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
+    CGWindowListCopyWindowInfo, CGWindowListOption,
 };
 use objc2_foundation::{ns_string, NSArray, NSDictionary, NSError, NSNumber, NSString};
 use objc2_screen_capture_kit::{
@@ -78,6 +79,23 @@ pub fn pointer() -> Point {
         x: point.x,
         y: point.y,
     }
+}
+
+/// The number that macOS gave to a display.
+pub fn id_of(screen: &NSScreen) -> Option<u32> {
+    let number = screen
+        .deviceDescription()
+        .objectForKey(ns_string!("NSScreenNumber"))?;
+    Some(number.downcast_ref::<NSNumber>()?.unsignedIntValue())
+}
+
+pub fn display_with_pointer() -> Option<u32> {
+    let point = pointer();
+    let mut display = 0;
+    let mut count = 0;
+    // SAFETY: there is room for the one display that is asked for.
+    unsafe { CGGetDisplaysWithPoint(CGPoint::new(point.x, point.y), 1, &mut display, &mut count) };
+    (count > 0).then_some(display)
 }
 
 /// Captures every display at the same time, without Flick's own windows. Blocks,

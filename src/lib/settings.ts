@@ -1,5 +1,8 @@
 import type { Tool } from "@/lib/selection";
 
+export type Corner = "bottomLeft" | "bottomRight" | "topLeft" | "topRight";
+export type ThumbnailSize = "small" | "medium" | "large";
+
 export interface Settings {
   copyAfterCapture: boolean;
   saveAfterCapture: boolean;
@@ -9,6 +12,11 @@ export interface Settings {
   scaleTo1x: boolean;
   convertToSrgb: boolean;
   windowShadow: boolean;
+  showThumbnail: boolean;
+  thumbnailCorner: Corner;
+  thumbnailSize: ThumbnailSize;
+  /** `null` keeps a thumbnail until it is closed. */
+  thumbnailSeconds: number | null;
   shortcuts: Partial<Record<Tool, string | null>>;
 }
 

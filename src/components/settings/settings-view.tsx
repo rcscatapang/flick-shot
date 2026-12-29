@@ -52,6 +52,47 @@ export function SettingsView() {
           onChange={(windowShadow) => change({ windowShadow })}
         />
       </Group>
+      <Group title="Thumbnail">
+        <Toggle
+          label="Show a thumbnail after a capture"
+          checked={settings.showThumbnail}
+          onChange={(showThumbnail) => change({ showThumbnail })}
+        />
+        <Choice
+          label="Corner"
+          value={settings.thumbnailCorner}
+          options={{
+            bottomLeft: "Bottom left",
+            bottomRight: "Bottom right",
+            topLeft: "Top left",
+            topRight: "Top right",
+          }}
+          onChange={(thumbnailCorner) => change({ thumbnailCorner })}
+        />
+        <Choice
+          label="Size"
+          value={settings.thumbnailSize}
+          options={{ small: "Small", medium: "Medium", large: "Large" }}
+          onChange={(thumbnailSize) => change({ thumbnailSize })}
+        />
+        <Choice
+          label="Close by itself"
+          hint="Never while the pointer is on it."
+          value={String(settings.thumbnailSeconds ?? "never")}
+          options={{
+            never: "Never",
+            "5": "After 5 seconds",
+            "10": "After 10 seconds",
+            "30": "After 30 seconds",
+            "60": "After 1 minute",
+          }}
+          onChange={(seconds) =>
+            change({
+              thumbnailSeconds: seconds === "never" ? null : Number(seconds),
+            })
+          }
+        />
+      </Group>
       <Group title="Files">
         <Row label="Folder" hint={settings.folder}>
           <Button onClick={() => void chooseFolder(settings.folder)}>

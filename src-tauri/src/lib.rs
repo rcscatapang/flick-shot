@@ -6,6 +6,7 @@ mod capture;
 mod clipboard;
 mod countdown;
 mod geometry;
+mod library;
 mod output;
 mod panels;
 mod permission;
@@ -15,6 +16,7 @@ mod selection;
 mod settings;
 mod shortcuts;
 mod store;
+mod thumbnails;
 mod tray;
 mod windows;
 
@@ -32,6 +34,7 @@ pub fn run() {
         .activate_ignoring_other_apps(false)
         .manage(selection::Selection::default())
         .manage(countdown::Countdown::default())
+        .manage(thumbnails::Thumbnails::default())
         .invoke_handler(tauri::generate_handler![
             permission::has_screen_permission,
             permission::request_screen_permission,
@@ -48,6 +51,15 @@ pub fn run() {
             settings::pause_shortcuts,
             settings::get_launch_at_login,
             settings::set_launch_at_login,
+            thumbnails::thumbnails,
+            thumbnails::close_thumbnail,
+            thumbnails::fit_thumbnails,
+            thumbnails::capture_preview,
+            thumbnails::copy_capture,
+            thumbnails::save_capture,
+            thumbnails::pointer_on_thumbnails,
+            thumbnails::prepare_drag,
+            thumbnails::drag_capture,
         ])
         .setup(|app| {
             app.manage(Store::open(&app.path().app_data_dir()?)?);
@@ -55,6 +67,8 @@ pub fn run() {
             tray::create(app.handle())?;
             selection::prepare(app.handle())?;
             countdown::prepare(app.handle())?;
+            thumbnails::prepare(app.handle())?;
+            thumbnails::clear_drags(app.handle());
             shortcuts::register(app.handle());
             if let Err(error) = settings::update_login_item(app.handle()) {
                 eprintln!("could not update the login item: {error}");

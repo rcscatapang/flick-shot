@@ -2,13 +2,22 @@
 
 use tauri::{utils::config::BackgroundThrottlingPolicy, AppHandle, WebviewUrl};
 use tauri_nspanel::{
-    tauri_panel, CollectionBehavior, ManagerExt, PanelBuilder, PanelHandle, PanelLevel, StyleMask,
+    tauri_panel, CollectionBehavior, FromWindow, ManagerExt, PanelBuilder, PanelHandle, PanelLevel,
+    StyleMask,
 };
 
 tauri_panel! {
     panel!(FlickPanel {
         config: {
             can_become_key_window: true,
+            can_become_main_window: false,
+            is_floating_panel: true
+        }
+    })
+
+    panel!(QuietPanel {
+        config: {
+            can_become_key_window: false,
             can_become_main_window: false,
             is_floating_panel: true
         }
@@ -22,10 +31,28 @@ pub fn get_or_create(
     label: &str,
     level: PanelLevel,
 ) -> tauri::Result<PanelHandle<tauri::Wry>> {
+    build::<FlickPanel<tauri::Wry>>(app, label, level)
+}
+
+/// A panel that takes clicks but never the keys, so typing in another app goes
+/// on after a click.
+pub fn get_or_create_quiet(
+    app: &AppHandle,
+    label: &str,
+    level: PanelLevel,
+) -> tauri::Result<PanelHandle<tauri::Wry>> {
+    build::<QuietPanel<tauri::Wry>>(app, label, level)
+}
+
+fn build<P: FromWindow<tauri::Wry> + 'static>(
+    app: &AppHandle,
+    label: &str,
+    level: PanelLevel,
+) -> tauri::Result<PanelHandle<tauri::Wry>> {
     if let Ok(panel) = app.get_webview_panel(label) {
         return Ok(panel);
     }
-    PanelBuilder::<_, FlickPanel<tauri::Wry>>::new(app, label)
+    PanelBuilder::<_, P>::new(app, label)
         .url(WebviewUrl::App("index.html".into()))
         .level(level)
         .has_shadow(false)
