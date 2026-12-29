@@ -1,6 +1,7 @@
 import type { Area, Point } from "@/lib/area";
 
-export type Tool = "area" | "window" | "fullscreen" | "lastArea" | "all";
+export type Tool =
+  "area" | "window" | "fullscreen" | "lastArea" | "text" | "all";
 
 export interface WindowArea {
   id: number;

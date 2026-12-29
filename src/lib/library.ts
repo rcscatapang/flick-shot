@@ -23,6 +23,14 @@ export const MODE_NAMES: Record<Mode, string> = {
   fullscreen: "Fullscreen",
 };
 
+/** What was read in a picture. */
+export interface Found {
+  lines: string[];
+  /** What QR codes and barcodes hold. */
+  codes: string[];
+}
+
 export type Card =
   | { kind: "capture"; key: number; record: CaptureRecord }
-  | { kind: "notice"; key: number; text: string };
+  | { kind: "notice"; key: number; text: string }
+  | { kind: "text"; key: number; found: Found; copied: string };

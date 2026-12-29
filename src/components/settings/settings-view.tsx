@@ -65,6 +65,11 @@ export function SettingsView() {
             onChange={(saveAfterCapture) => change({ saveAfterCapture })}
           />
           <Toggle
+            label="Join the lines of copied text"
+            checked={settings.joinLines}
+            onChange={(joinLines) => change({ joinLines })}
+          />
+          <Toggle
             label="Add a shadow to windows"
             hint="Hold Option while you click a window to do the opposite."
             checked={settings.windowShadow}

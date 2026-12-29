@@ -14,7 +14,8 @@ use crate::{
     settings,
 };
 
-const DEFAULTS: [(Tool, &str); 5] = [
+const DEFAULTS: [(Tool, &str); 6] = [
+    (Tool::Text, "Control+Shift+Digit2"),
     (Tool::Fullscreen, "Control+Shift+Digit3"),
     (Tool::Area, "Control+Shift+Digit4"),
     (Tool::All, "Control+Shift+Digit5"),

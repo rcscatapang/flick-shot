@@ -13,6 +13,7 @@ export interface Settings {
   scaleTo1x: boolean;
   convertToSrgb: boolean;
   windowShadow: boolean;
+  joinLines: boolean;
   showThumbnail: boolean;
   thumbnailCorner: Corner;
   thumbnailSize: ThumbnailSize;
@@ -35,4 +36,5 @@ export const TOOL_NAMES: Record<Tool, string> = {
   window: "Capture window",
   fullscreen: "Capture fullscreen",
   lastArea: "Capture last area",
+  text: "Copy text from an area",
 };

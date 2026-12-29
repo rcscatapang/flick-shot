@@ -1,12 +1,18 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Copy, Download, Pencil, Pin } from "lucide-react";
+import { Check, Copy, Download, Pencil, Pin, ScanText } from "lucide-react";
 
 import { usePreview } from "@/hooks/use-preview";
 import type { CaptureRecord } from "@/lib/library";
 
 /** How far the pointer moves before a press becomes a drag. */
 const DRAG_DISTANCE = 4;
+
+const COMMANDS = {
+  copy: "copy_capture",
+  save: "save_capture",
+  text: "copy_capture_text",
+};
 
 interface Props {
   record: CaptureRecord;
@@ -32,13 +38,13 @@ export function CaptureTile({
   children,
 }: Props) {
   const preview = usePreview(record, previewDelay);
-  const [done, setDone] = useState<"copy" | "save" | null>(null);
+  const [done, setDone] = useState<keyof typeof COMMANDS | null>(null);
   const [error, setError] = useState<string | null>(null);
   const press = useRef<{ x: number; y: number; file: Promise<string> }>(null);
 
-  async function run(action: "copy" | "save") {
+  async function run(action: keyof typeof COMMANDS) {
     try {
-      await invoke(`${action}_capture`, { id: record.id });
+      await invoke(COMMANDS[action], { id: record.id });
       setError(null);
       setDone(action);
       setTimeout(() => setDone(null), 1200);
@@ -130,6 +136,9 @@ export function CaptureTile({
         </Action>
         <Action label="Pin" onClick={() => void pin()}>
           <Pin />
+        </Action>
+        <Action label="Copy text" onClick={() => void run("text")}>
+          {done === "text" ? <Check /> : <ScanText />}
         </Action>
         <span className="flex-1" />
         {children}

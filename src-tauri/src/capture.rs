@@ -18,6 +18,7 @@ use crate::{
     screen::{self, Frozen, ScreenError},
     settings,
     store::Store,
+    text::TextError,
     thumbnails,
 };
 
@@ -40,6 +41,8 @@ pub enum CaptureError {
     Clipboard(#[from] ClipboardError),
     #[error(transparent)]
     Output(#[from] OutputError),
+    #[error(transparent)]
+    Text(#[from] TextError),
     #[error(transparent)]
     Library(#[from] LibraryError),
     #[error(transparent)]

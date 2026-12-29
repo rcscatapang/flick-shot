@@ -4,13 +4,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { CaptureCard } from "@/components/thumbnails/capture-card";
 import { NoticeCard } from "@/components/thumbnails/notice-card";
 import { usePresets } from "@/hooks/use-presets";
+import { TextCard } from "@/components/thumbnails/text-card";
 import { useSettings } from "@/hooks/use-settings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import type { Card } from "@/lib/library";
 import { nextPaint } from "@/lib/next-paint";
 
 /** In points. */
-const WIDTHS = { small: 150, medium: 210, large: 290 };
+const WIDTHS = { small: 170, medium: 210, large: 290 };
 
 export default function ThumbnailsPage() {
   const [cards, setCards] = useState<Card[]>([]);
@@ -60,15 +61,23 @@ export default function ThumbnailsPage() {
           const close = () => void invoke("close_thumbnail", { key: card.key });
           return (
             <div key={card.key} id={`card-${card.key}`}>
-              {card.kind === "capture" ? (
+              {card.kind === "capture" && (
                 <CaptureCard
                   record={card.record}
                   width={width}
                   seconds={settings.thumbnailSeconds}
                   onClose={close}
                 />
-              ) : (
+              )}
+              {card.kind === "notice" && (
                 <NoticeCard text={card.text} onClose={close} />
+              )}
+              {card.kind === "text" && (
+                <TextCard
+                  found={card.found}
+                  copied={card.copied}
+                  onClose={close}
+                />
               )}
             </div>
           );

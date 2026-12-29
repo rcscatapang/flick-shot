@@ -21,6 +21,7 @@ use crate::{
     picture::{Format, Picture},
     screen,
     settings::{self, Corner},
+    text::Found,
 };
 
 pub const LABEL: &str = "thumbnails";
@@ -33,21 +34,32 @@ const DRAG_IMAGE: usize = 320;
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Card {
-    Capture { key: u64, record: Record },
-    Notice { key: u64, text: String },
+    Capture {
+        key: u64,
+        record: Record,
+    },
+    Notice {
+        key: u64,
+        text: String,
+    },
+    Text {
+        key: u64,
+        found: Found,
+        copied: String,
+    },
 }
 
 impl Card {
     fn key(&self) -> u64 {
         match self {
-            Card::Capture { key, .. } | Card::Notice { key, .. } => *key,
+            Card::Capture { key, .. } | Card::Notice { key, .. } | Card::Text { key, .. } => *key,
         }
     }
 
     fn id(&self) -> Option<i64> {
         match self {
             Card::Capture { record, .. } => Some(record.id),
-            Card::Notice { .. } => None,
+            Card::Notice { .. } | Card::Text { .. } => None,
         }
     }
 }
@@ -86,6 +98,15 @@ pub fn show_notice(app: &AppHandle, text: impl Into<String>) {
     add(app, screen::display_with_pointer(), |key| Card::Notice {
         key,
         text,
+    });
+}
+
+/// Shows text that is on the clipboard now.
+pub fn show_text(app: &AppHandle, found: Found, copied: String) {
+    add(app, screen::display_with_pointer(), |key| Card::Text {
+        key,
+        found,
+        copied,
     });
 }
 

@@ -2,7 +2,15 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { message, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { Copy, Download, FilePen, Redo2, Trash2, Undo2 } from "lucide-react";
+import {
+  Copy,
+  Download,
+  FilePen,
+  Redo2,
+  ScanText,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 
 import { Button } from "@/components/button";
 import { BackgroundPanel } from "@/components/editor/background-panel";
@@ -122,6 +130,13 @@ export function Editor({ record, image, document: opened }: Props) {
       return "Copied";
     });
 
+  const copyText = () =>
+    run(async () => {
+      await keep();
+      await invoke("copy_capture_text", { id: record.id });
+      return "Copied the text";
+    });
+
   const save = () =>
     run(async () => {
       await keep();
@@ -214,7 +229,7 @@ export function Editor({ record, image, document: opened }: Props) {
   });
   const commands: Record<string, (shift: boolean) => unknown> = {
     z: (shift) => setHistory(shift ? redo : undo),
-    c: copy,
+    c: (shift) => (shift ? copyText() : copy()),
     s: (shift) => (shift ? saveEditable() : save()),
     enter: done,
     "=": () => setOwnZoom(Math.min(zoom * 1.25, 8 * actualSize)),
@@ -257,6 +272,15 @@ export function Editor({ record, image, document: opened }: Props) {
           onClick={() => setHistory(redo)}
         >
           <Redo2 />
+        </Button>
+        <Button
+          className="w-7 px-0"
+          aria-label="Copy text"
+          title="Copy text (⇧⌘C)"
+          disabled={busy}
+          onClick={() => void copyText()}
+        >
+          <ScanText />
         </Button>
         <Button title="Copy (⌘C)" disabled={busy} onClick={() => void copy()}>
           <Copy /> Copy

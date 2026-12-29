@@ -25,7 +25,7 @@ use crate::{
     panels,
     picture::Format,
     screen::{self, Display, Frozen, Window},
-    settings, thumbnails, windows,
+    settings, text, thumbnails, windows,
 };
 
 const LABEL: &str = "selection-";
@@ -42,6 +42,8 @@ pub enum Tool {
     LastArea,
     /// Offers every way to capture, and lets the area be changed first.
     All,
+    /// Copies the text of an area.
+    Text,
 }
 
 #[derive(Default)]
@@ -190,7 +192,7 @@ fn freeze_and_continue(
                 .find(|frozen| screen::hardware(frozen.display.id) == last.display)?;
             Some((frozen, Target::Area { area: last.area }))
         }),
-        Tool::Area | Tool::Window | Tool::All => None,
+        Tool::Area | Tool::Window | Tool::Text | Tool::All => None,
     };
     if let Some((frozen, target)) = direct {
         app.state::<Selection>().replace(Session::Idle);
@@ -337,6 +339,12 @@ pub async fn finish_selection(
 fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), CaptureError> {
     let open = close(app).ok_or(CaptureError::NoDisplay)?;
     let frozen = open.display(id).ok_or(CaptureError::NoDisplay)?;
+    if let (Tool::Text, Target::Area { area }) = (open.tool, &target) {
+        let picture = &frozen.picture;
+        let pixels = area.to_pixels(frozen.display.scale, picture.size());
+        let area = picture.crop(pixels.ok_or(CaptureError::EmptyArea)?)?;
+        return Ok(text::copy(app, &area)?);
+    }
     if delay == 0 {
         return capture::deliver(app, &capture::take(app, frozen, target)?, id);
     }

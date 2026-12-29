@@ -23,6 +23,7 @@ mod selection;
 mod settings;
 mod shortcuts;
 mod store;
+mod text;
 mod thumbnails;
 mod tray;
 mod windows;
@@ -80,6 +81,9 @@ pub fn run() {
             pins::close_pin,
             pins::copy_pin,
             pins::open_pin_menu,
+            text::copy_capture_text,
+            text::copy_text,
+            text::open_link,
             thumbnails::thumbnails,
             thumbnails::close_thumbnail,
             thumbnails::fit_thumbnails,
