@@ -1,0 +1,25 @@
+[package]
+name = "flick"
+version = "0.1.0"
+description = "Local screenshot utility for macOS"
+authors = ["Ryan Catapang"]
+license = "MIT"
+edition = "2021"
+autobins = false
+
+[[bin]]
+name = "Flick"
+path = "src/main.rs"
+
+[lib]
+name = "flick_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+
+[profile.dev]
+# Keeps file and line numbers in backtraces, and leaves out the variable data that only a debugger reads.
+debug = "line-tables-only"
