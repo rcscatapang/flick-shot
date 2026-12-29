@@ -2,6 +2,10 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Core APIs only. Screen, file, and clipboard access happens in Rust.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "windows": [
+    "*"
+  ],
+  "permissions": [
+    "core:default"
+  ]
 }

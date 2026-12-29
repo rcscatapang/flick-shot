@@ -1,22 +1,18 @@
-import { useEffect, useState } from "react";
-import { getVersion } from "@tauri-apps/api/app";
+import { lazy, Suspense } from "react";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-import icon from "@/assets/flick-icon.svg";
+const PAGES = {
+  main: lazy(() => import("@/pages/main-page")),
+  selection: lazy(() => import("@/pages/selection-page")),
+};
 
+/** A window's label starts with the name of its page: `selection-1`. */
 export default function App() {
-  const [version, setVersion] = useState("");
-
-  useEffect(() => {
-    void getVersion().then(setVersion);
-  }, []);
-
+  const name = getCurrentWebviewWindow().label.split("-")[0];
+  const Page = PAGES[name as keyof typeof PAGES];
   return (
-    <main className="flex h-screen flex-col items-center justify-center gap-1">
-      <img src={icon} alt="" className="mb-2 size-24" />
-      <h1 className="text-lg font-semibold">Flick</h1>
-      <p className="h-5 text-sm text-muted-foreground">
-        {version && `Version ${version}`}
-      </p>
-    </main>
+    <Suspense>
+      <Page />
+    </Suspense>
   );
 }

@@ -1,0 +1,92 @@
+//! One image in its original pixels and color profile.
+
+use std::ptr::NonNull;
+
+use objc2_core_foundation::{
+    CFDictionary, CFMutableData, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
+};
+use objc2_core_graphics::CGImage;
+use objc2_image_io::{kCGImagePropertyDPIHeight, kCGImagePropertyDPIWidth, CGImageDestination};
+
+use crate::geometry::PixelRect;
+
+/// The resolution of a display with one pixel per point.
+const BASE_DPI: f64 = 72.0;
+
+#[derive(Debug, thiserror::Error)]
+pub enum PictureError {
+    #[error("The image could not be written.")]
+    Encode,
+    #[error("The area is outside the image.")]
+    Crop,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Png,
+    /// Not compressed, so a page can show it sooner. Never saved.
+    Bmp,
+}
+
+impl Format {
+    fn type_identifier(self) -> &'static str {
+        match self {
+            Format::Png => "public.png",
+            Format::Bmp => "com.microsoft.bmp",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Picture(CFRetained<CGImage>);
+
+impl Picture {
+    pub fn image(&self) -> &CGImage {
+        &self.0
+    }
+
+    pub fn size(&self) -> (usize, usize) {
+        (
+            CGImage::width(Some(&self.0)),
+            CGImage::height(Some(&self.0)),
+        )
+    }
+
+    /// Shares the pixels with the original, so it is exact and takes no time.
+    pub fn crop(&self, area: PixelRect) -> Result<Picture, PictureError> {
+        let rect = CGRect::new(
+            CGPoint::new(area.x as f64, area.y as f64),
+            CGSize::new(area.width as f64, area.height as f64),
+        );
+        CGImage::with_image_in_rect(Some(&self.0), rect)
+            .map(Picture)
+            .ok_or(PictureError::Crop)
+    }
+
+    /// `scale` is the number of pixels per point. The file carries it, so that
+    /// other apps show a Retina capture at the size it had on screen.
+    pub fn encode(&self, format: Format, scale: f64) -> Result<Vec<u8>, PictureError> {
+        let data = CFMutableData::new(None, 0).ok_or(PictureError::Encode)?;
+        let kind = CFString::from_static_str(format.type_identifier());
+        let dpi = CFNumber::new_f64(BASE_DPI * scale);
+        let dpi: &CFType = &dpi;
+        // SAFETY: the keys are constants of ImageIO, and it expects a number for both.
+        let written = unsafe {
+            let properties = CFDictionary::<CFString, CFType>::from_slices(
+                &[kCGImagePropertyDPIWidth, kCGImagePropertyDPIHeight],
+                &[dpi, dpi],
+            );
+            let destination =
+                CGImageDestination::with_data(&data, &kind, 1, None).ok_or(PictureError::Encode)?;
+            destination.add_image(&self.0, Some(properties.as_opaque()));
+            destination.finalize()
+        };
+        written.then(|| data.to_vec()).ok_or(PictureError::Encode)
+    }
+
+    /// # Safety
+    /// `image` must be null or point to a valid image.
+    pub unsafe fn from_ptr(image: *mut CGImage) -> Option<Picture> {
+        NonNull::new(image).map(|image| Picture(CFRetained::retain(image)))
+    }
+}

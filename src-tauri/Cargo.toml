@@ -18,7 +18,20 @@ name = "flick_lib"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-foundation = "0.3"
+objc2-image-io = "0.3"
+objc2-quartz-core = "0.3"
+objc2-screen-capture-kit = "0.3"
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2.13", features = ["tray-icon", "image-png", "macos-private-api"] }
+tauri-nspanel = "2.1"
+tauri-plugin-global-shortcut = "2.4"
+thiserror = "2"
 
 [profile.dev]
 # Keeps file and line numbers in backtraces, and leaves out the variable data that only a debugger reads.
