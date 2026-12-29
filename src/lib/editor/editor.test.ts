@@ -7,6 +7,7 @@ import {
   counterNumber,
   createDocument,
   flip,
+  hasRedactions,
   redactedAreas,
   removeAnnotation,
   rotate,
@@ -83,6 +84,17 @@ test("redacted pixels count from the crop and touch every part of the area", () 
     { x: 0, y: 10, width: 20, height: 6 },
     { x: 10, y: 10, width: 6, height: 6 },
   ]);
+});
+
+test("a redaction outside of the crop still counts as one", () => {
+  const document = {
+    ...documentWith(redaction),
+    crop: { x: 50, y: 0, width: 50, height: 60 },
+  };
+  // The export has nothing to cover, but the original still has the content.
+  assert.deepEqual(redactedAreas(document), []);
+  assert.equal(hasRedactions(document), true);
+  assert.equal(hasRedactions(documentWith()), false);
 });
 
 test("deleting a counter renumbers the ones after it", () => {

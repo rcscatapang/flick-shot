@@ -19,8 +19,8 @@ import { LookOptions } from "@/components/editor/look-options";
 import { Stage } from "@/components/editor/stage";
 import { Toolbar } from "@/components/editor/toolbar";
 import {
+  hasRedactions,
   moveAnnotation,
-  redactedAreas,
   removeAnnotation,
   replaceAnnotation,
   visibleArea,
@@ -161,7 +161,7 @@ export function Editor({ record, image, document: opened }: Props) {
   /** Saves a file that can be edited again. */
   const saveEditable = () =>
     run(async () => {
-      if (redactedAreas(document).length > 0) {
+      if (hasRedactions(document)) {
         const answer = await message(
           "The file keeps the original image, so anyone who opens it can remove your redactions.",
           {

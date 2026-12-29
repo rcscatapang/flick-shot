@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { frameOf } from "@/lib/editor/background";
 import {
+  hasRedactions,
   redactedAreas,
   visibleArea,
   type Document,
@@ -26,6 +27,7 @@ export async function saveEdit(
   const header = JSON.stringify({
     id,
     document: JSON.stringify(document),
+    hasRedactions: hasRedactions(document),
     overlayLength: overlay.size,
     edit: {
       turns: document.orientation.turns,

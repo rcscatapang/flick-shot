@@ -41,6 +41,8 @@ pub struct Opened {
 struct Header {
     id: i64,
     document: String,
+    /// The document covers something, also outside of the crop.
+    has_redactions: bool,
     overlay_length: usize,
     edit: Edit,
 }
@@ -144,8 +146,7 @@ fn store(
         None => None,
     };
     let picture = export::render(&original, &header.edit, &overlay, backdrop.as_ref())?;
-    let redacted = !header.edit.redacted.is_empty();
-    library.save_edit(header.id, &header.document, &picture, redacted)
+    library.save_edit(header.id, &header.document, &picture, header.has_redactions)
 }
 
 /// The picture behind the windows, or the file at `path`, as a JPEG that is not

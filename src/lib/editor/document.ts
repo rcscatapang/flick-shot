@@ -90,6 +90,14 @@ export function wholePixels(area: Area, bounds: Area): Area {
   };
 }
 
+/**
+ * Whether the original holds something that a redaction hides. A redaction
+ * outside of the crop counts too, because the original has that part.
+ */
+export function hasRedactions(document: Document): boolean {
+  return document.annotations.some(({ kind }) => kind === "redaction");
+}
+
 /** The redacted pixels, counted from the corner of the export. */
 export function redactedAreas(document: Document): Area[] {
   const visible = visibleArea(document);
