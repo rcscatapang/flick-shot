@@ -6,6 +6,8 @@ mod canvas;
 mod capture;
 mod clipboard;
 mod countdown;
+mod editor;
+mod export;
 mod geometry;
 mod library;
 mod output;
@@ -55,6 +57,11 @@ pub fn run() {
             settings::pause_shortcuts,
             settings::get_launch_at_login,
             settings::set_launch_at_login,
+            editor::open_editor,
+            editor::load_edit,
+            editor::original_picture,
+            editor::save_edit,
+            editor::pick_color,
             pins::pin_capture,
             pins::move_pin,
             pins::resize_pin,

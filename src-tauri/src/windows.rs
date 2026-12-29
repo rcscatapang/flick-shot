@@ -1,13 +1,15 @@
-//! Opens the main window, and shows the Dock icon while it is open.
+//! The normal windows. The Dock icon shows while one of them is open.
 
 use tauri::{ActivationPolicy, AppHandle, Manager, Window, WindowEvent};
+
+use crate::editor;
 
 const MAIN: &str = "main";
 
 /// The Dock icon comes first, because macOS does not focus the windows of an
 /// app without one.
 pub fn show_main(app: &AppHandle) {
-    set_dock_icon(app, ActivationPolicy::Regular);
+    show_dock_icon(app);
     if let Err(error) = open_main(app) {
         eprintln!("could not open the window: {error}");
     }
@@ -23,16 +25,34 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn on_event(window: &Window, event: &WindowEvent) {
-    if window.label() != MAIN {
-        return;
-    }
-    if let WindowEvent::CloseRequested { api, .. } = event {
-        api.prevent_close();
-        if let Err(error) = window.hide() {
-            eprintln!("could not hide the window: {error}");
+    match event {
+        // The window stays hidden, so that it opens at once the next time.
+        WindowEvent::CloseRequested { api, .. } if window.label() == MAIN => {
+            api.prevent_close();
+            if let Err(error) = window.hide() {
+                eprintln!("could not hide the window: {error}");
+            }
+            hide_dock_icon_if_unused(window);
         }
-        set_dock_icon(window.app_handle(), ActivationPolicy::Accessory);
+        WindowEvent::Destroyed => hide_dock_icon_if_unused(window),
+        _ => {}
     }
+}
+
+fn hide_dock_icon_if_unused(closed: &Window) {
+    let app = closed.app_handle();
+    let used = app.webview_windows().into_iter().any(|(label, window)| {
+        let is_normal = label == MAIN || label.starts_with(editor::LABEL);
+        // A window that cannot answer is already gone.
+        is_normal && label != closed.label() && window.is_visible().unwrap_or(false)
+    });
+    if !used {
+        set_dock_icon(app, ActivationPolicy::Accessory);
+    }
+}
+
+pub fn show_dock_icon(app: &AppHandle) {
+    set_dock_icon(app, ActivationPolicy::Regular);
 }
 
 fn set_dock_icon(app: &AppHandle, policy: ActivationPolicy) {

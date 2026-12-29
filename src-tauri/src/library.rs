@@ -16,6 +16,9 @@ use crate::{
 };
 
 const ORIGINAL: &str = "original.png";
+const EDITED: &str = "edited.png";
+const DOCUMENT: &str = "document.json";
+const COLUMNS: &str = "id, taken_at, mode, width, height, scale, version, redacted";
 
 #[derive(Debug, thiserror::Error)]
 pub enum LibraryError {
@@ -67,11 +70,15 @@ pub struct Record {
     /// Milliseconds since 1970.
     pub taken_at: i64,
     pub mode: Mode,
-    /// In pixels.
+    /// The size after an edit, in pixels.
     pub width: u32,
     pub height: u32,
     /// Pixels per point.
     pub scale: f64,
+    /// Grows with each edit. It is 0 before the first.
+    pub version: u32,
+    /// The original still holds what a redaction hides.
+    pub redacted: bool,
 }
 
 pub struct Library<'a> {
@@ -113,6 +120,8 @@ impl<'a> Library<'a> {
             width,
             height,
             scale: capture.scale,
+            version: 0,
+            redacted: false,
         })
     }
 
@@ -120,7 +129,7 @@ impl<'a> Library<'a> {
         self.store
             .connection()
             .query_row(
-                "SELECT id, taken_at, mode, width, height, scale FROM captures WHERE id = ?1",
+                &format!("SELECT {COLUMNS} FROM captures WHERE id = ?1"),
                 [id],
                 read_record,
             )
@@ -130,7 +139,46 @@ impl<'a> Library<'a> {
 
     /// The image as a person last saw it.
     pub fn picture(&self, id: i64) -> Result<Picture, LibraryError> {
-        Ok(Picture::decode(&fs::read(self.path(id).join(ORIGINAL))?)?)
+        let png = match fs::read(self.path(id).join(EDITED)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => self.original_png(id)?,
+            png => png?,
+        };
+        Ok(Picture::decode(&png)?)
+    }
+
+    pub fn original_png(&self, id: i64) -> Result<Vec<u8>, LibraryError> {
+        Ok(fs::read(self.path(id).join(ORIGINAL))?)
+    }
+
+    /// The JSON of the last edit, which the editor reads and writes.
+    pub fn document(&self, id: i64) -> Result<Option<String>, LibraryError> {
+        match fs::read_to_string(self.path(id).join(DOCUMENT)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            document => Ok(Some(document?)),
+        }
+    }
+
+    /// The picture comes first. If this stops halfway, a redaction is already in
+    /// what a person copies next.
+    pub fn save_edit(
+        &self,
+        id: i64,
+        document: &str,
+        picture: &Picture,
+        redacted: bool,
+    ) -> Result<Record, LibraryError> {
+        let record = self.find(id)?;
+        let folder = self.path(id);
+        write(&folder, EDITED, &picture.encode(Format::Png, record.scale)?)?;
+        write(&folder, DOCUMENT, document.as_bytes())?;
+        let (width, height) = picture.size();
+        self.store.connection().execute(
+            "UPDATE captures
+             SET width = ?2, height = ?3, redacted = ?4, version = version + 1
+             WHERE id = ?1",
+            params![id, width as u32, height as u32, redacted],
+        )?;
+        self.find(id)
     }
 
     /// The files go first. If that stops halfway, the row is still there and
@@ -160,6 +208,8 @@ fn read_record(row: &Row) -> rusqlite::Result<Record> {
         width: row.get("width")?,
         height: row.get("height")?,
         scale: row.get("scale")?,
+        version: row.get("version")?,
+        redacted: row.get("redacted")?,
     })
 }
 
@@ -194,6 +244,24 @@ mod tests {
         let record = library.add(&capture(), 1000).unwrap();
         assert_eq!(library.find(record.id).unwrap(), record);
         assert_eq!(pixels_of(&library.picture(record.id).unwrap()), PIXELS);
+    }
+
+    #[test]
+    fn an_edit_replaces_the_picture_but_not_the_original() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path()).unwrap();
+        let library = Library::new(&store, folder.path().join("captures"));
+        let id = library.add(&capture(), 1000).unwrap().id;
+        assert_eq!(library.document(id).unwrap(), None);
+
+        let edited = picture_of(1, 1, &[7, 7, 7, 255]);
+        let record = library.save_edit(id, "{}", &edited, true).unwrap();
+        assert_eq!((record.width, record.height), (1, 1));
+        assert_eq!((record.version, record.redacted), (1, true));
+        assert_eq!(pixels_of(&library.picture(id).unwrap()), [7, 7, 7, 255]);
+        assert_eq!(library.document(id).unwrap().as_deref(), Some("{}"));
+        let original = Picture::decode(&library.original_png(id).unwrap()).unwrap();
+        assert_eq!(pixels_of(&original), PIXELS);
     }
 
     #[test]

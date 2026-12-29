@@ -101,6 +101,20 @@ fn send(app: &AppHandle, stack: &Stack) {
     }
 }
 
+/// Shows an edited capture as it is now.
+pub fn update(app: &AppHandle, changed: &Record) {
+    let thumbnails = app.state::<Thumbnails>();
+    let mut stack = thumbnails.lock();
+    for card in &mut stack.cards {
+        if let Card::Capture { record, .. } = card {
+            if record.id == changed.id {
+                record.clone_from(changed);
+            }
+        }
+    }
+    send(app, &stack);
+}
+
 pub fn restore_last(app: &AppHandle) {
     let thumbnails = app.state::<Thumbnails>();
     let Some(id) = thumbnails.lock().last_closed.take() else {

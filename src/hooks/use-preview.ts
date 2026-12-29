@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
+import type { CaptureRecord } from "@/lib/library";
+
 /** The address of a small copy of a capture, at most `size` pixels wide and high. */
-export function usePreview(id: number, size: number): string | null {
+export function usePreview(
+  { id, version }: Pick<CaptureRecord, "id" | "version">,
+  size: number,
+): string | null {
   const [url, setUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -19,7 +24,7 @@ export function usePreview(id: number, size: number): string | null {
       stopped = true;
       if (current) URL.revokeObjectURL(current);
     };
-  }, [id, size]);
+  }, [id, version, size]);
 
   return url;
 }

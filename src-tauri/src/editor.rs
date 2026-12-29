@@ -1,0 +1,182 @@
+//! The windows that edit a capture.
+
+use objc2_app_kit::{NSColor, NSColorSampler, NSColorSpace};
+use serde::{Deserialize, Serialize};
+use tauri::{
+    async_runtime::channel,
+    ipc::{InvokeBody, Request, Response},
+    AppHandle, Manager, WebviewUrl, WebviewWindowBuilder,
+};
+
+use crate::{
+    export::{self, Edit},
+    library::{self, Library, Record},
+    picture::Picture,
+    pins, thumbnails, windows,
+};
+
+pub const LABEL: &str = "editor-";
+/// Room for the toolbars around the picture, in points.
+const CHROME: (f64, f64) = (48.0, 150.0);
+const SMALLEST: (f64, f64) = (860.0, 520.0);
+/// A new window covers at most this part of the screen.
+const LARGEST: f64 = 0.85;
+
+#[derive(Serialize)]
+pub struct Opened {
+    record: Record,
+    /// The saved document of an earlier edit, as JSON.
+    document: Option<String>,
+}
+
+/// Comes before the overlay in the body of `save_edit`.
+#[derive(Deserialize)]
+struct Header {
+    id: i64,
+    document: String,
+    edit: Edit,
+}
+
+fn library(app: &AppHandle) -> Result<Library<'_>, String> {
+    library::of(app).map_err(|e| e.to_string())
+}
+
+/// Opens the editor for a capture, or shows the one that is open.
+#[tauri::command]
+pub async fn open_editor(app: AppHandle, id: i64) -> Result<(), String> {
+    let record = thumbnails::find(&app, id)?;
+    open(&app, &record).map_err(|e| e.to_string())
+}
+
+fn open(app: &AppHandle, record: &Record) -> tauri::Result<()> {
+    let label = format!("{LABEL}{}", record.id);
+    windows::show_dock_icon(app);
+    if let Some(window) = app.get_webview_window(&label) {
+        window.unminimize()?;
+        return window.set_focus();
+    }
+    let monitor = app
+        .cursor_position()
+        .and_then(|at| app.monitor_from_point(at.x, at.y))?
+        .or(app.primary_monitor()?);
+    let screen = monitor.map_or((1440.0, 900.0), |monitor| {
+        let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+        (size.width, size.height)
+    });
+    let fit = |pixels: u32, chrome: f64, smallest: f64, screen: f64| {
+        (f64::from(pixels) / record.scale + chrome)
+            .min(screen * LARGEST)
+            .max(smallest)
+    };
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title("Flick")
+        .inner_size(
+            fit(record.width, CHROME.0, SMALLEST.0, screen.0),
+            fit(record.height, CHROME.1, SMALLEST.1, screen.1),
+        )
+        .min_inner_size(SMALLEST.0, SMALLEST.1)
+        .center()
+        // The page takes dropped images itself.
+        .disable_drag_drop_handler()
+        .build()?
+        .set_focus()
+}
+
+#[tauri::command(async)]
+pub fn load_edit(app: AppHandle, id: i64) -> Result<Opened, String> {
+    let library = library(&app)?;
+    Ok(Opened {
+        record: library.find(id).map_err(|e| e.to_string())?,
+        document: library.document(id).map_err(|e| e.to_string())?,
+    })
+}
+
+/// The bytes of the PNG that the editor starts from.
+#[tauri::command(async)]
+pub fn original_picture(app: AppHandle, id: i64) -> Result<Response, String> {
+    let png = library(&app)?.original_png(id).map_err(|e| e.to_string())?;
+    Ok(Response::new(png))
+}
+
+/// The body is the length of the header in four bytes, the header as JSON, and
+/// the overlay as PNG.
+#[tauri::command(async)]
+pub fn save_edit(app: AppHandle, request: Request) -> Result<Record, String> {
+    let InvokeBody::Raw(body) = request.body() else {
+        return Err("The edit has no picture.".to_owned());
+    };
+    let (header, overlay) = split(body).ok_or("The edit is not complete.")?;
+    let header: Header = serde_json::from_slice(header).map_err(|e| e.to_string())?;
+    let library = library(&app)?;
+    let record = store(&library, &header, overlay).map_err(|e| e.to_string())?;
+    thumbnails::update(&app, &record);
+    pins::update(&app, &record);
+    Ok(record)
+}
+
+fn split(body: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (length, rest) = body.split_first_chunk::<4>()?;
+    rest.split_at_checked(u32::from_le_bytes(*length) as usize)
+}
+
+fn store(
+    library: &Library,
+    header: &Header,
+    overlay: &[u8],
+) -> Result<Record, library::LibraryError> {
+    let original = Picture::decode(&library.original_png(header.id)?)?;
+    let picture = export::render(&original, &header.edit, &Picture::decode(overlay)?)?;
+    let redacted = !header.edit.redacted.is_empty();
+    library.save_edit(header.id, &header.document, &picture, redacted)
+}
+
+/// Shows the magnifier of macOS, and returns the color of the chosen point as
+/// `#rrggbb`. Returns nothing if a person cancels.
+#[tauri::command]
+pub async fn pick_color(app: AppHandle) -> Result<Option<String>, String> {
+    let (sender, mut picked) = channel(1);
+    app.run_on_main_thread(move || {
+        let handler = block2::RcBlock::new(move |color: *mut NSColor| {
+            // SAFETY: AppKit passes a color or null, and it lives during the call.
+            let color = unsafe { color.as_ref() }.and_then(hex);
+            // The window is gone if nobody listens.
+            let _ = sender.try_send(color);
+        });
+        // SAFETY: the block takes the one argument that AppKit passes.
+        unsafe { NSColorSampler::new().showSamplerWithSelectionHandler(&handler) };
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(picked.recv().await.flatten())
+}
+
+fn hex(color: &NSColor) -> Option<String> {
+    let color = color.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+    let part = |value: f64| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(format!(
+        "#{:02x}{:02x}{:02x}",
+        part(color.redComponent()),
+        part(color.greenComponent()),
+        part(color.blueComponent())
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_body_that_ends_early_is_refused() {
+        assert_eq!(
+            split(&[2, 0, 0, 0, b'{', b'}', 9]),
+            Some((&b"{}"[..], &[9][..]))
+        );
+        assert_eq!(split(&[3, 0, 0, 0, b'{', b'}']), None);
+        assert_eq!(split(&[3, 0]), None);
+    }
+
+    #[test]
+    fn a_picked_color_is_written_in_srgb() {
+        let color = NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.5, 0.0, 1.0);
+        assert_eq!(hex(&color).as_deref(), Some("#ff8000"));
+    }
+}

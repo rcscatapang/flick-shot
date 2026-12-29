@@ -2,13 +2,16 @@
 
 use std::ptr;
 
-use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFRetained, CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    kCGColorSpaceSRGB, CGBitmapContextCreate, CGBitmapContextCreateImage, CGBitmapContextGetWidth,
-    CGColor, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGInterpolationQuality,
+    kCGColorSpaceSRGB, CGBitmapContextCreate, CGBitmapContextCreateImage, CGColor, CGColorSpace,
+    CGContext, CGImage, CGImageAlphaInfo, CGInterpolationQuality,
 };
 
-use crate::picture::{Picture, PictureError};
+use crate::{
+    geometry::PixelRect,
+    picture::{Picture, PictureError},
+};
 
 pub struct Canvas {
     context: CFRetained<CGContext>,
@@ -75,13 +78,48 @@ impl Canvas {
         );
     }
 
-    pub fn fill_white(&self) {
-        let (width, height) = (CGBitmapContextGetWidth(Some(&self.context)), self.height);
-        CGContext::set_fill_color_with_color(
-            Some(&self.context),
-            Some(&CGColor::new_srgb(1.0, 1.0, 1.0, 1.0)),
+    /// Draws the picture mirrored if `flipped`, then turned clockwise by
+    /// quarters, with the point `x`, `y` of the result in the corner. Pixels
+    /// keep their exact values.
+    pub fn draw_turned(&self, picture: &Picture, x: usize, y: usize, turns: u8, flipped: bool) {
+        let (width, height) = picture.size();
+        let (width, height) = (width as f64, height as f64);
+        let (sin, cos) = [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)][usize::from(turns % 4)];
+        let (turned_width, turned_height) = if turns.is_multiple_of(2) {
+            (width, height)
+        } else {
+            (height, width)
+        };
+        let mirror = if flipped { -1.0 } else { 1.0 };
+        // CoreGraphics counts from the bottom, so a clockwise turn is negative.
+        let turn = CGAffineTransform {
+            a: cos * mirror,
+            b: -sin * mirror,
+            c: sin,
+            d: cos,
+            tx: turned_width / 2.0 - x as f64,
+            ty: self.height as f64 - turned_height / 2.0 + y as f64,
+        };
+        let context = Some(&*self.context);
+        CGContext::save_g_state(context);
+        CGContext::set_interpolation_quality(context, CGInterpolationQuality::None);
+        CGContext::concat_ctm(context, turn);
+        let centered = CGRect::new(
+            CGPoint::new(-width / 2.0, -height / 2.0),
+            CGSize::new(width, height),
         );
-        CGContext::fill_rect(Some(&self.context), self.rect(0, 0, width, height));
+        CGContext::draw_image(context, centered, Some(picture.image()));
+        CGContext::restore_g_state(context);
+    }
+
+    /// Fills an area with an opaque gray, from 0 for black to 1 for white.
+    pub fn fill(&self, area: PixelRect, gray: f64) {
+        let context = Some(&*self.context);
+        CGContext::set_fill_color_with_color(
+            context,
+            Some(&CGColor::new_srgb(gray, gray, gray, 1.0)),
+        );
+        CGContext::fill_rect(context, self.rect(area.x, area.y, area.width, area.height));
     }
 
     pub fn set_shadow(&self, shadow: Shadow) {

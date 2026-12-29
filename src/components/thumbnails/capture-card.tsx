@@ -1,6 +1,6 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Copy, Download, Pin, X } from "lucide-react";
+import { Check, Copy, Download, Pencil, Pin, X } from "lucide-react";
 
 import { useAutoClose } from "@/components/thumbnails/use-auto-close";
 import { usePreview } from "@/hooks/use-preview";
@@ -18,7 +18,7 @@ interface Props {
 }
 
 export function CaptureCard({ record, width, seconds, onClose }: Props) {
-  const preview = usePreview(record.id, width * 2);
+  const preview = usePreview(record, width * 2);
   const [done, setDone] = useState<"copy" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -32,6 +32,14 @@ export function CaptureCard({ record, width, seconds, onClose }: Props) {
       setError(null);
       setDone(action);
       setTimeout(() => setDone(null), 1200);
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }
+
+  async function open() {
+    try {
+      await invoke("open_editor", { id: record.id });
     } catch (reason) {
       setError(String(reason));
     }
@@ -85,6 +93,7 @@ export function CaptureCard({ record, width, seconds, onClose }: Props) {
         onPointerDown={startPress}
         onPointerMove={(event) => void drag(event)}
         onPointerUp={() => (press.current = null)}
+        onDoubleClick={() => void open()}
       >
         {preview && (
           <img
@@ -109,6 +118,9 @@ export function CaptureCard({ record, width, seconds, onClose }: Props) {
         </Action>
         <Action label="Save" onClick={() => void run("save")}>
           {done === "save" ? <Check /> : <Download />}
+        </Action>
+        <Action label="Annotate" onClick={() => void open()}>
+          <Pencil />
         </Action>
         <Action label="Pin" onClick={() => void pin()}>
           <Pin />

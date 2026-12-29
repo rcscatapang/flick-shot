@@ -10,6 +10,7 @@ use objc2_foundation::{ns_string, NSDate, NSDateFormatter, NSLocale};
 
 use crate::{
     canvas::Canvas,
+    geometry::PixelRect,
     picture::{Format, Picture, PictureError},
     settings::{FileFormat, Settings},
 };
@@ -80,7 +81,13 @@ fn for_file(
 fn on_white(picture: &Picture) -> Result<Picture, PictureError> {
     let (width, height) = picture.size();
     let canvas = Canvas::new(width, height, picture)?;
-    canvas.fill_white();
+    let whole = PixelRect {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    canvas.fill(whole, 1.0);
     canvas.draw(picture, 0, 0);
     canvas.into_picture()
 }

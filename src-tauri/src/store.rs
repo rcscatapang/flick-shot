@@ -21,7 +21,9 @@ const SCHEMA: &str = "
         mode TEXT NOT NULL,
         width INTEGER NOT NULL,
         height INTEGER NOT NULL,
-        scale REAL NOT NULL
+        scale REAL NOT NULL,
+        version INTEGER NOT NULL DEFAULT 0,
+        redacted INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 ";
 

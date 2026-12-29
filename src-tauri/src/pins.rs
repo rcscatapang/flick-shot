@@ -112,7 +112,7 @@ pub fn pin_capture(app: AppHandle, id: i64) -> Result<(), String> {
 
     let pin = Pin {
         id,
-        ratio: f64::from(record.height) / f64::from(record.width),
+        ratio: ratio_of(&record),
     };
     if index == pins.len() {
         pins.push(Some(pin));
@@ -120,6 +120,43 @@ pub fn pin_capture(app: AppHandle, id: i64) -> Result<(), String> {
         pins[index] = Some(pin);
     }
     Ok(())
+}
+
+fn ratio_of(record: &Record) -> f64 {
+    f64::from(record.height) / f64::from(record.width)
+}
+
+/// Shows an edited capture as it is now. The width of its pins stays.
+pub fn update(app: &AppHandle, record: &Record) {
+    let picture = match thumbnails::picture(app, record.id) {
+        Ok(picture) => picture,
+        Err(error) => return eprintln!("could not update the pins: {error}"),
+    };
+    let (handle, record) = (app.clone(), record.clone());
+    let updated = app.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let pins = handle.state::<Pins>();
+        for (index, pin) in pins.lock().iter_mut().enumerate() {
+            let label = format!("{LABEL}{index}");
+            let (Some(pin), Ok(panel)) = (pin, handle.get_webview_panel(&label)) else {
+                continue;
+            };
+            if pin.id != record.id {
+                continue;
+            }
+            pin.ratio = ratio_of(&record);
+            let window = panel.as_panel();
+            let frame = window.frame();
+            let frame = resized(frame, pin.ratio, frame.size.width, Anchor::TopLeft);
+            window.setFrame_display(frame, true);
+            backdrop::show(&panel.content_view(), &picture, mtm);
+        }
+    });
+    if let Err(error) = updated {
+        eprintln!("could not update the pins: {error}");
+    }
 }
 
 #[tauri::command]

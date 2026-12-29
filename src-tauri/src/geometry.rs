@@ -17,7 +17,7 @@ pub struct Rect {
     pub height: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub struct PixelRect {
     pub x: usize,
     pub y: usize,

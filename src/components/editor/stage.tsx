@@ -1,0 +1,383 @@
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type PointerEvent,
+} from "react";
+
+import { TextInput } from "@/components/editor/text-input";
+import { SelectedArea } from "@/components/selection/marks";
+import { areaBetween, resizeArea, type Area, type Handle, type Point } from "@/lib/area";
+import {
+  dragAnnotation,
+  isWorthKeeping,
+  startAnnotation,
+} from "@/lib/editor/create";
+import {
+  addAnnotation,
+  moveAnnotation,
+  nextId,
+  removeAnnotation,
+  replaceAnnotation,
+  visibleArea,
+  wholePixels,
+  type Annotation,
+  type Document,
+} from "@/lib/editor/document";
+import { drawAnnotations, drawTurned } from "@/lib/editor/draw";
+import {
+  areaHandles,
+  boundsOf,
+  handlesOf,
+  isHit,
+  moveHandle,
+  type HandleName,
+} from "@/lib/editor/geometry";
+import { loadImage, readAsDataUrl } from "@/lib/editor/images";
+import type { EditorTool, Look } from "@/lib/editor/tools";
+
+type Text = Extract<Annotation, { kind: "text" }>;
+
+/** What the pointer does between a press and its release. */
+type Gesture =
+  | { kind: "create"; start: Point; annotation: Annotation }
+  | { kind: "move"; start: Point; annotation: Annotation }
+  | { kind: "handle"; name: HandleName; annotation: Annotation }
+  | { kind: "crop"; start: Point }
+  | { kind: "cropHandle"; name: Handle; area: Area };
+
+/** How close a click has to be, in points. */
+const REACH = 6;
+
+const CURSORS: Record<HandleName, string> = {
+  nw: "nwse-resize",
+  se: "nwse-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+  n: "ns-resize",
+  s: "ns-resize",
+  e: "ew-resize",
+  w: "ew-resize",
+  from: "move",
+  to: "move",
+  bend: "move",
+};
+
+interface Props {
+  document: Document;
+  image: HTMLImageElement;
+  /** Pixels per point of the capture. */
+  scale: number;
+  /** Points on the screen for each pixel of the image. */
+  zoom: number;
+  tool: EditorTool;
+  look: Look;
+  cropRatio: number | null;
+  selected: number | null;
+  onSelect: (id: number | null) => void;
+  onChange: (document: Document) => void;
+  onError: (message: string) => void;
+}
+
+export function Stage({
+  document,
+  image,
+  scale,
+  zoom,
+  tool,
+  look,
+  cropRatio,
+  selected,
+  onSelect,
+  onChange,
+  onError,
+}: Props) {
+  const surface = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef<HTMLCanvasElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const [draft, setDraft] = useState<Document | null>(null);
+  const [editing, setEditing] = useState<Text | null>(null);
+
+  const cropping = tool === "crop";
+  const current = draft ?? document;
+  const { crop, size, orientation } = current;
+  // While cropping, the whole image shows. A draft never moves the image.
+  const view = cropping ? { x: 0, y: 0, ...size } : visibleArea(document);
+  const { x: left, y: top, width, height } = view;
+  const ratio = window.devicePixelRatio * zoom;
+  const pixels = {
+    width: Math.max(Math.round(width * ratio), 1),
+    height: Math.max(Math.round(height * ratio), 1),
+  };
+
+  useLayoutEffect(() => {
+    const context = picture.current?.getContext("2d", { colorSpace: "display-p3" });
+    if (!context) return;
+    context.setTransform(ratio, 0, 0, ratio, -left * ratio, -top * ratio);
+    context.clearRect(left, top, width, height);
+    context.imageSmoothingQuality = "high";
+    drawTurned(context, image, { x: 0, y: 0, ...size }, orientation);
+  }, [image, orientation, size, ratio, left, top, width, height]);
+
+  useLayoutEffect(() => {
+    const context = drawing.current?.getContext("2d");
+    if (!context) return;
+    context.setTransform(ratio, 0, 0, ratio, -left * ratio, -top * ratio);
+    context.clearRect(left, top, width, height);
+    const shown = editing ? removeAnnotation(current, editing.id) : current;
+    drawAnnotations(context, shown, image, scale);
+  }, [current, editing, image, scale, ratio, left, top, width, height]);
+
+  function toImage(event: { clientX: number; clientY: number }): Point {
+    const box = surface.current?.getBoundingClientRect();
+    return {
+      x: (event.clientX - (box?.left ?? 0)) / zoom + view.x,
+      y: (event.clientY - (box?.top ?? 0)) / zoom + view.y,
+    };
+  }
+
+  function hitAt(at: Point): Annotation | undefined {
+    return document.annotations.findLast((annotation) =>
+      isHit(annotation, at, scale, REACH / zoom),
+    );
+  }
+
+  function press(event: PointerEvent) {
+    if (event.button !== 0 || editing) return;
+    // Without this, the click would take the focus from the text that it opens.
+    event.preventDefault();
+    surface.current?.setPointerCapture(event.pointerId);
+    const at = toImage(event);
+    if (cropping) {
+      gesture.current = { kind: "crop", start: at };
+    } else if (tool === "select") {
+      const hit = hitAt(at);
+      onSelect(hit?.id ?? null);
+      if (hit) gesture.current = { kind: "move", start: at, annotation: hit };
+    } else if (tool === "text") {
+      const hit = hitAt(at);
+      setEditing(hit?.kind === "text" ? hit : newText(at));
+    } else {
+      const annotation = startAnnotation(tool, at, look, document);
+      if (!annotation) return;
+      onSelect(null);
+      gesture.current = { kind: "create", start: at, annotation };
+      setDraft(addAnnotation(document, annotation));
+    }
+  }
+
+  function newText(at: Point): Text {
+    return {
+      id: nextId(document),
+      kind: "text",
+      color: look.color,
+      size: look.size,
+      style: look.textStyle,
+      text: "",
+      area: { ...at, width: 0, height: 0 },
+    };
+  }
+
+  function move(event: PointerEvent) {
+    const active = gesture.current;
+    if (!active) return;
+    const at = toImage(event);
+    const regular = event.shiftKey;
+    switch (active.kind) {
+      case "create": {
+        const { start, annotation } = active;
+        active.annotation = dragAnnotation(annotation, start, at, document, regular);
+        return setDraft(addAnnotation(document, active.annotation));
+      }
+      case "move": {
+        const right = at.x - active.start.x;
+        const down = at.y - active.start.y;
+        const moved = moveAnnotation(active.annotation, ({ x, y }) => ({
+          x: x + right,
+          y: y + down,
+        }));
+        return setDraft(replaceAnnotation(document, moved));
+      }
+      case "handle": {
+        const { annotation, name } = active;
+        const changed = moveHandle(annotation, name, at, size, regular);
+        return setDraft(replaceAnnotation(document, changed));
+      }
+      case "crop":
+        return setCrop(areaBetween(active.start, at, size, cropRatio));
+      case "cropHandle":
+        return setCrop(resizeArea(active.area, active.name, at, size, cropRatio));
+    }
+  }
+
+  function setCrop(area: Area) {
+    const whole = wholePixels(area, { x: 0, y: 0, ...size });
+    setDraft({ ...document, crop: whole });
+  }
+
+  function release() {
+    const active = gesture.current;
+    gesture.current = null;
+    setDraft(null);
+    if (!active || !draft) return;
+    const smallest = 3 / zoom;
+    if (active.kind === "create") {
+      if (!isWorthKeeping(active.annotation, smallest)) return;
+      onSelect(active.annotation.id);
+    }
+    const isCrop = active.kind === "crop" || active.kind === "cropHandle";
+    if (isCrop && (!crop || crop.width < smallest || crop.height < smallest)) return;
+    onChange(draft);
+  }
+
+  function finishText(annotation: Text) {
+    setEditing(null);
+    const exists = document.annotations.some(({ id }) => id === annotation.id);
+    if (annotation.text.trim() === "") {
+      if (exists) onChange(removeAnnotation(document, annotation.id));
+      return;
+    }
+    const change = exists ? replaceAnnotation : addAnnotation;
+    onChange(change(document, annotation));
+    onSelect(annotation.id);
+  }
+
+  async function drop(event: DragEvent) {
+    event.preventDefault();
+    const at = toImage(event);
+    const file = [...event.dataTransfer.files].find(({ type }) =>
+      type.startsWith("image/"),
+    );
+    if (!file) return onError("Only images can be added.");
+    try {
+      const source = await readAsDataUrl(file);
+      const dropped = await loadImage(source);
+      const fit = Math.min(
+        view.width / 2 / dropped.naturalWidth,
+        view.height / 2 / dropped.naturalHeight,
+        1,
+      );
+      const area = {
+        width: dropped.naturalWidth * fit,
+        height: dropped.naturalHeight * fit,
+        x: at.x - (dropped.naturalWidth * fit) / 2,
+        y: at.y - (dropped.naturalHeight * fit) / 2,
+      };
+      const id = nextId(document);
+      const annotation: Annotation = {
+        id,
+        kind: "image",
+        color: look.color,
+        size: look.size,
+        area,
+        source,
+        orientation: { turns: 0, flipped: false },
+      };
+      onChange(addAnnotation(document, annotation));
+      onSelect(id);
+    } catch {
+      onError("This image could not be read.");
+    }
+  }
+
+  const chosen = cropping
+    ? undefined
+    : current.annotations.find(({ id }) => id === selected);
+  const cropArea = crop ?? { x: 0, y: 0, ...size };
+  const handles = cropping
+    ? areaHandles(cropArea)
+    : chosen && !editing
+      ? handlesOf(chosen)
+      : [];
+
+  function pressHandle(event: PointerEvent, name: HandleName) {
+    event.stopPropagation();
+    surface.current?.setPointerCapture(event.pointerId);
+    if (cropping) {
+      gesture.current = { kind: "cropHandle", name: name as Handle, area: cropArea };
+    } else if (chosen) {
+      gesture.current = { kind: "handle", name, annotation: chosen };
+    }
+  }
+
+  /** From image pixels to points on the stage. */
+  function onStage(area: Area): Area {
+    return {
+      x: (area.x - view.x) * zoom,
+      y: (area.y - view.y) * zoom,
+      width: area.width * zoom,
+      height: area.height * zoom,
+    };
+  }
+
+  const outline = chosen && !editing && onStage(boundsOf(chosen, scale));
+
+  return (
+    <div
+      ref={surface}
+      className="relative m-auto shrink-0 touch-none select-none"
+      style={{
+        width: width * zoom,
+        height: height * zoom,
+        cursor: tool === "select" ? "default" : "crosshair",
+      }}
+      onPointerDown={press}
+      onPointerMove={move}
+      onPointerUp={release}
+      onPointerCancel={() => {
+        gesture.current = null;
+        setDraft(null);
+      }}
+      onDoubleClick={(event) => {
+        const hit = hitAt(toImage(event));
+        if (tool === "select" && hit?.kind === "text") setEditing(hit);
+      }}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => void drop(event)}
+    >
+      <canvas ref={picture} {...pixels} className="absolute inset-0 size-full" />
+      <canvas ref={drawing} {...pixels} className="absolute inset-0 size-full" />
+      {cropping && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <SelectedArea area={onStage(cropArea)} />
+        </div>
+      )}
+      {outline && (
+        <div
+          className="pointer-events-none absolute outline outline-primary"
+          style={{
+            left: outline.x,
+            top: outline.y,
+            width: outline.width,
+            height: outline.height,
+          }}
+        />
+      )}
+      {handles.map(({ name, at }) => (
+        <div
+          key={name}
+          data-handle={name}
+          onPointerDown={(event) => pressHandle(event, name)}
+          className="absolute -m-1.5 size-3 rounded-full border-2 border-white bg-primary shadow-sm"
+          style={{
+            left: (at.x - view.x) * zoom,
+            top: (at.y - view.y) * zoom,
+            cursor: CURSORS[name],
+          }}
+        />
+      ))}
+      {editing && (
+        <TextInput
+          key={editing.id}
+          annotation={editing}
+          document={document}
+          scale={scale}
+          zoom={zoom}
+          onDone={finishText}
+        />
+      )}
+    </div>
+  );
+}

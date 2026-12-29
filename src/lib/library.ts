@@ -6,11 +6,15 @@ export interface CaptureRecord {
   /** Milliseconds since 1970. */
   takenAt: number;
   mode: Mode;
-  /** In pixels. */
+  /** The size after an edit, in pixels. */
   width: number;
   height: number;
   /** Pixels per point. */
   scale: number;
+  /** Grows with each edit. It is 0 before the first. */
+  version: number;
+  /** The original still holds what a redaction hides. */
+  redacted: boolean;
 }
 
 export type Card =
