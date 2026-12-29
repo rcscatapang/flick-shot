@@ -36,5 +36,6 @@ export const TOOL_NAMES: Record<Tool, string> = {
   window: "Capture window",
   fullscreen: "Capture fullscreen",
   lastArea: "Capture last area",
+  scrolling: "Scrolling capture",
   text: "Copy text from an area",
 };

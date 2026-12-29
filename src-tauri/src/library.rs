@@ -47,6 +47,7 @@ pub enum Mode {
     Area,
     Window,
     Fullscreen,
+    Scrolling,
 }
 
 impl Mode {
@@ -55,11 +56,12 @@ impl Mode {
             Mode::Area => "area",
             Mode::Window => "window",
             Mode::Fullscreen => "fullscreen",
+            Mode::Scrolling => "scrolling",
         }
     }
 
     fn from_name(name: &str) -> Option<Mode> {
-        [Mode::Area, Mode::Window, Mode::Fullscreen]
+        [Mode::Area, Mode::Window, Mode::Fullscreen, Mode::Scrolling]
             .into_iter()
             .find(|mode| mode.name() == name)
     }

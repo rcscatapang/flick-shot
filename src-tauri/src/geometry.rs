@@ -47,6 +47,15 @@ impl Rect {
         }
     }
 
+    /// The opposite of `relative_to`.
+    pub fn on_desktop(self, display: Rect) -> Rect {
+        Rect {
+            x: self.x + display.x,
+            y: self.y + display.y,
+            ..self
+        }
+    }
+
     /// Rounds each edge to the nearest pixel and cuts off what lies outside the
     /// picture. `None` if nothing is left.
     pub fn to_pixels(self, scale: f64, picture: (usize, usize)) -> Option<PixelRect> {

@@ -1,20 +1,22 @@
 //! A bitmap to draw pictures on. Positions count from the top left, in pixels.
 
-use std::ptr;
+use std::{ptr, slice};
 
 use objc2_core_foundation::{CFRetained, CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    kCGColorSpaceSRGB, CGBitmapContextCreate, CGBitmapContextCreateImage, CGColor, CGColorSpace,
-    CGContext, CGImage, CGImageAlphaInfo, CGInterpolationQuality, CGPath,
+    kCGColorSpaceSRGB, CGBitmapContextCreate, CGBitmapContextCreateImage,
+    CGBitmapContextGetBytesPerRow, CGBitmapContextGetData, CGColor, CGColorSpace, CGContext,
+    CGImage, CGImageAlphaInfo, CGInterpolationQuality, CGPath,
 };
 
 use crate::{
     geometry::PixelRect,
-    picture::{Picture, PictureError},
+    picture::{Picture, PictureError, Pixels},
 };
 
 pub struct Canvas {
     context: CFRetained<CGContext>,
+    width: usize,
     height: usize,
 }
 
@@ -62,7 +64,11 @@ impl Canvas {
         };
         let context = context.ok_or(PictureError::Draw)?;
         CGContext::set_interpolation_quality(Some(&context), CGInterpolationQuality::High);
-        Ok(Canvas { context, height })
+        Ok(Canvas {
+            context,
+            width,
+            height,
+        })
     }
 
     pub fn draw(&self, picture: &Picture, x: usize, y: usize) {
@@ -156,6 +162,40 @@ impl Canvas {
         )
     }
 
+    /// Replaces the whole canvas.
+    pub fn set_pixels(&mut self, pixels: &[u8]) {
+        assert_eq!(pixels.len(), self.width * self.height * 4);
+        let (data, stride) = self.memory();
+        for (index, row) in pixels.chunks_exact(self.width * 4).enumerate() {
+            // SAFETY: each row fits in the context's `stride * height` bytes.
+            unsafe { ptr::copy_nonoverlapping(row.as_ptr(), data.add(index * stride), row.len()) };
+        }
+    }
+
+    pub fn pixels(&self) -> Pixels {
+        let (data, stride) = self.memory();
+        // SAFETY: the context owns `stride * height` bytes while it lives.
+        let memory = unsafe { slice::from_raw_parts(data, stride * self.height) };
+        let mut bytes = Vec::with_capacity(self.width * self.height * 4);
+        for row in memory.chunks_exact(stride) {
+            bytes.extend_from_slice(&row[..self.width * 4]);
+        }
+        Pixels {
+            width: self.width,
+            height: self.height,
+            bytes,
+        }
+    }
+
+    /// Where the pixels are, and the number of bytes for each row.
+    fn memory(&self) -> (*mut u8, usize) {
+        let context = Some(&*self.context);
+        (
+            CGBitmapContextGetData(context).cast(),
+            CGBitmapContextGetBytesPerRow(context),
+        )
+    }
+
     pub fn into_picture(self) -> Result<Picture, PictureError> {
         CGBitmapContextCreateImage(Some(&self.context))
             .map(Picture::new)
@@ -165,35 +205,16 @@ impl Canvas {
 
 #[cfg(test)]
 pub mod testing {
-
-    use std::slice;
-
-    use objc2_core_graphics::{CGBitmapContextGetBytesPerRow, CGBitmapContextGetData};
-
     use super::*;
 
     /// A picture with these red, green, blue, and alpha values.
     pub fn picture_of(width: usize, height: usize, pixels: &[u8]) -> Picture {
-        assert_eq!(pixels.len(), width * height * 4);
-        let canvas = Canvas::srgb(width, height).unwrap();
-        let stride = CGBitmapContextGetBytesPerRow(Some(&canvas.context));
-        let data = CGBitmapContextGetData(Some(&canvas.context)).cast::<u8>();
-        for (index, row) in pixels.chunks(width * 4).enumerate() {
-            // SAFETY: each row fits in the context's `stride * height` bytes.
-            unsafe { ptr::copy_nonoverlapping(row.as_ptr(), data.add(index * stride), row.len()) };
-        }
+        let mut canvas = Canvas::srgb(width, height).unwrap();
+        canvas.set_pixels(pixels);
         canvas.into_picture().unwrap()
     }
 
     pub fn pixels_of(picture: &Picture) -> Vec<u8> {
-        let (width, height) = picture.size();
-        let canvas = Canvas::new(width, height, picture).unwrap();
-        canvas.draw(picture, 0, 0);
-        let stride = CGBitmapContextGetBytesPerRow(Some(&canvas.context));
-        let data = CGBitmapContextGetData(Some(&canvas.context)).cast::<u8>();
-        // SAFETY: the context owns `stride * height` bytes while it lives.
-        let bytes = unsafe { slice::from_raw_parts(data, stride * height) };
-        let rows = bytes.chunks_exact(stride);
-        rows.flat_map(|row| &row[..width * 4]).copied().collect()
+        picture.pixels().unwrap().bytes
     }
 }

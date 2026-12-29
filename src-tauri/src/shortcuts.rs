@@ -14,13 +14,14 @@ use crate::{
     settings,
 };
 
-const DEFAULTS: [(Tool, &str); 6] = [
+const DEFAULTS: [(Tool, &str); 7] = [
     (Tool::Text, "Control+Shift+Digit2"),
     (Tool::Fullscreen, "Control+Shift+Digit3"),
     (Tool::Area, "Control+Shift+Digit4"),
     (Tool::All, "Control+Shift+Digit5"),
     (Tool::Window, "Control+Shift+Digit6"),
     (Tool::LastArea, "Control+Shift+Digit7"),
+    (Tool::Scrolling, "Control+Shift+Digit8"),
 ];
 
 /// The screenshot keys of macOS, by their key code. They win over an app's.

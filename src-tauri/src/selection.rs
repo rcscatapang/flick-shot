@@ -25,7 +25,7 @@ use crate::{
     panels,
     picture::Format,
     screen::{self, Display, Frozen, Window},
-    settings, text, thumbnails, windows,
+    scrolling, settings, text, thumbnails, windows,
 };
 
 const LABEL: &str = "selection-";
@@ -44,6 +44,8 @@ pub enum Tool {
     All,
     /// Copies the text of an area.
     Text,
+    /// Joins an area while it scrolls.
+    Scrolling,
 }
 
 #[derive(Default)]
@@ -145,10 +147,13 @@ pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Starts a capture. A second call while the selection is open closes it, so
-/// that the shortcut always gets a person out.
+/// that the shortcut always gets a person out. It also ends a scrolling capture.
 pub fn start(app: &AppHandle, tool: Tool) {
     if !screen::has_permission() {
         windows::show_main(app);
+        return;
+    }
+    if scrolling::finish_if_running(app) {
         return;
     }
     let pressed = Instant::now();
@@ -192,7 +197,7 @@ fn freeze_and_continue(
                 .find(|frozen| screen::hardware(frozen.display.id) == last.display)?;
             Some((frozen, Target::Area { area: last.area }))
         }),
-        Tool::Area | Tool::Window | Tool::Text | Tool::All => None,
+        Tool::Area | Tool::Window | Tool::Text | Tool::Scrolling | Tool::All => None,
     };
     if let Some((frozen, target)) = direct {
         app.state::<Selection>().replace(Session::Idle);
@@ -339,7 +344,10 @@ pub async fn finish_selection(
 fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), CaptureError> {
     let open = close(app).ok_or(CaptureError::NoDisplay)?;
     let frozen = open.display(id).ok_or(CaptureError::NoDisplay)?;
-    if let (Tool::Text, Target::Area { area }) = (open.tool, &target) {
+    if let (Tool::Scrolling, Target::Area { area }) = (open.tool, target) {
+        return scrolling::run(app, frozen.display, area);
+    }
+    if let (Tool::Text, Target::Area { area }) = (open.tool, target) {
         let picture = &frozen.picture;
         let pixels = area.to_pixels(frozen.display.scale, picture.size());
         let area = picture.crop(pixels.ok_or(CaptureError::EmptyArea)?)?;

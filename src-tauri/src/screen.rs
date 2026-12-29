@@ -8,7 +8,7 @@ use std::{
 use block2::RcBlock;
 use objc2::{rc::Retained, runtime::AnyObject, AllocAnyThread};
 use objc2_app_kit::NSScreen;
-use objc2_core_foundation::{CGPoint, CGRect};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGDisplayModelNumber, CGDisplaySerialNumber, CGDisplayVendorNumber, CGEvent,
     CGGetDisplaysWithPoint, CGImage, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
@@ -39,6 +39,8 @@ pub enum ScreenError {
     Timeout,
     #[error("The window is closed.")]
     NoWindow,
+    #[error("The display is not connected.")]
+    NoDisplay,
 }
 
 /// An open window, in points on the whole desktop.
@@ -116,6 +118,54 @@ pub fn freeze() -> Result<Vec<Frozen>, ScreenError> {
             Ok(Frozen { display, picture })
         })
         .collect()
+}
+
+/// Captures one area of a display many times, without Flick's own windows.
+pub struct Camera {
+    filter: Retained<SCContentFilter>,
+    config: Retained<SCStreamConfiguration>,
+}
+
+impl Camera {
+    /// `area` counts from the display's corner. `None` if it is empty. Blocks.
+    pub fn new(display: Display, area: Rect) -> Result<Option<Camera>, ScreenError> {
+        let scale = display.scale;
+        let size = (
+            (display.frame.width * scale).round() as usize,
+            (display.frame.height * scale).round() as usize,
+        );
+        let Some(pixels) = area.to_pixels(scale, size) else {
+            return Ok(None);
+        };
+        let content = shareable_content()?;
+        // SAFETY: plain getters on objects that ScreenCaptureKit returned.
+        let found = unsafe { content.displays() }
+            .iter()
+            .find(|found| unsafe { found.displayID() } == display.id)
+            .ok_or(ScreenError::NoDisplay)?;
+        let points = |pixels: usize| pixels as f64 / scale;
+        let source = CGRect::new(
+            CGPoint::new(points(pixels.x), points(pixels.y)),
+            CGSize::new(points(pixels.width), points(pixels.height)),
+        );
+        // SAFETY: the arguments have the types that ScreenCaptureKit documents.
+        unsafe {
+            let config = SCStreamConfiguration::new();
+            config.setSourceRect(source);
+            config.setWidth(pixels.width);
+            config.setHeight(pixels.height);
+            config.setShowsCursor(false);
+            Ok(Some(Camera {
+                filter: display_filter(&found, &own_application(&content)),
+                config,
+            }))
+        }
+    }
+
+    /// Blocks.
+    pub fn shoot(&self) -> Result<Picture, ScreenError> {
+        receive(&capture_image(&self.filter, &self.config))
+    }
 }
 
 /// Captures a whole window, also the parts that other windows cover, with
@@ -235,18 +285,28 @@ fn own_application(content: &SCShareableContent) -> Retained<NSArray<SCRunningAp
     NSArray::from_retained_slice(&own)
 }
 
+fn display_filter(
+    display: &SCDisplay,
+    excluded: &NSArray<SCRunningApplication>,
+) -> Retained<SCContentFilter> {
+    // SAFETY: the arguments have the types that ScreenCaptureKit documents.
+    unsafe {
+        SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
+            SCContentFilter::alloc(),
+            display,
+            excluded,
+            &NSArray::new(),
+        )
+    }
+}
+
 fn start_capture(
     display: &SCDisplay,
     excluded: &NSArray<SCRunningApplication>,
 ) -> (Display, Answer<Picture>) {
     // SAFETY: the arguments have the types that ScreenCaptureKit documents.
     unsafe {
-        let filter = SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
-            SCContentFilter::alloc(),
-            display,
-            excluded,
-            &NSArray::new(),
-        );
+        let filter = display_filter(display, excluded);
         let info = Display {
             id: display.displayID(),
             frame: from_cg(display.frame()),

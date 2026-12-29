@@ -19,9 +19,11 @@ mod picture;
 mod pins;
 mod presets;
 mod screen;
+mod scrolling;
 mod selection;
 mod settings;
 mod shortcuts;
+mod stitch;
 mod store;
 mod text;
 mod thumbnails;
@@ -42,6 +44,7 @@ pub fn run() {
         .activate_ignoring_other_apps(false)
         .manage(selection::Selection::default())
         .manage(countdown::Countdown::default())
+        .manage(scrolling::Scrolling::default())
         .manage(thumbnails::Thumbnails::default())
         .manage(pins::Pins::default())
         .manage(flick_file::Waiting::default())
@@ -52,6 +55,11 @@ pub fn run() {
             permission::request_screen_permission,
             permission::restart,
             countdown::cancel_countdown,
+            scrolling::finish_scrolling,
+            scrolling::cancel_scrolling,
+            scrolling::scroll_automatically,
+            scrolling::current_scrolling,
+            scrolling::scrolling_preview,
             selection::start_capture,
             selection::current_selection,
             selection::frozen_picture,

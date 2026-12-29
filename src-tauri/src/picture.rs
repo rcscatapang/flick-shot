@@ -50,6 +50,40 @@ impl Format {
     }
 }
 
+/// The red, green, blue, and alpha values of a picture, row by row.
+#[derive(Clone)]
+pub struct Pixels {
+    pub width: usize,
+    pub height: usize,
+    pub bytes: Vec<u8>,
+}
+
+impl Pixels {
+    /// Swaps rows and columns.
+    pub fn transposed(&self) -> Pixels {
+        /// Small blocks stay in the processor's cache, which is much faster.
+        const BLOCK: usize = 32;
+
+        let mut bytes = vec![0; self.bytes.len()];
+        for top in (0..self.height).step_by(BLOCK) {
+            for left in (0..self.width).step_by(BLOCK) {
+                for y in top..(top + BLOCK).min(self.height) {
+                    for x in left..(left + BLOCK).min(self.width) {
+                        let from = (y * self.width + x) * 4;
+                        let to = (x * self.height + y) * 4;
+                        bytes[to..to + 4].copy_from_slice(&self.bytes[from..from + 4]);
+                    }
+                }
+            }
+        }
+        Pixels {
+            width: self.height,
+            height: self.width,
+            bytes,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Picture(CFRetained<CGImage>);
 
@@ -78,6 +112,13 @@ impl Picture {
         CGImage::with_image_in_rect(Some(&self.0), rect)
             .map(Picture)
             .ok_or(PictureError::Crop)
+    }
+
+    pub fn pixels(&self) -> Result<Pixels, PictureError> {
+        let (width, height) = self.size();
+        let canvas = Canvas::new(width, height, self)?;
+        canvas.draw(self, 0, 0);
+        Ok(canvas.pixels())
     }
 
     /// `scale` is the number of pixels per point. The file carries it, so that

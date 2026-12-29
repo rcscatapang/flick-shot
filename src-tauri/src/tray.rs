@@ -13,12 +13,13 @@ use crate::{
     thumbnails, windows,
 };
 
-const CAPTURES: [(&str, &str, Tool); 6] = [
+const CAPTURES: [(&str, &str, Tool); 7] = [
     ("capture-all", "All Capture Modes…", Tool::All),
     ("capture-area", "Capture Area", Tool::Area),
     ("capture-window", "Capture Window", Tool::Window),
     ("capture-fullscreen", "Capture Fullscreen", Tool::Fullscreen),
     ("capture-last-area", "Capture Last Area", Tool::LastArea),
+    ("capture-scrolling", "Scrolling Capture", Tool::Scrolling),
     ("copy-text", "Copy Text From Area", Tool::Text),
 ];
 

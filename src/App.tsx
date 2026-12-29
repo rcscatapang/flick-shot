@@ -6,6 +6,7 @@ const PAGES = {
   countdown: lazy(() => import("@/pages/countdown-page")),
   editor: lazy(() => import("@/pages/editor-page")),
   pin: lazy(() => import("@/pages/pin-page")),
+  scrolling: lazy(() => import("@/pages/scrolling-page")),
   selection: lazy(() => import("@/pages/selection-page")),
   thumbnails: lazy(() => import("@/pages/thumbnails-page")),
 };

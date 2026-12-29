@@ -1,4 +1,4 @@
-export type Mode = "area" | "window" | "fullscreen";
+export type Mode = "area" | "window" | "fullscreen" | "scrolling";
 
 /** A stored capture. */
 export interface CaptureRecord {
@@ -21,6 +21,7 @@ export const MODE_NAMES: Record<Mode, string> = {
   area: "Area",
   window: "Window",
   fullscreen: "Fullscreen",
+  scrolling: "Scrolling",
 };
 
 /** What was read in a picture. */
