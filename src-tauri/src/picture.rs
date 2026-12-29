@@ -16,6 +16,9 @@ use crate::{canvas::Canvas, geometry::PixelRect};
 
 /// The resolution of a display with one pixel per point.
 const BASE_DPI: f64 = 72.0;
+/// The most pixels of a picture from a file. The longest scrolling capture of
+/// the widest display has fewer, and each pixel takes four bytes of memory.
+const MOST_PIXELS: usize = 1 << 28;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PictureError {
@@ -23,6 +26,8 @@ pub enum PictureError {
     Encode,
     #[error("The image could not be read.")]
     Decode,
+    #[error("The image is too large.")]
+    TooLarge,
     #[error("The area is outside the image.")]
     Crop,
     #[error("The image could not be drawn.")]
@@ -157,6 +162,17 @@ impl Picture {
             .ok_or(PictureError::Decode)
     }
 
+    /// For an image that Flick did not write. A small file can hold so many
+    /// pixels that drawing them would fill the memory.
+    pub fn decode_foreign(bytes: &[u8]) -> Result<Picture, PictureError> {
+        let picture = Self::decode(bytes)?;
+        let (width, height) = picture.size();
+        if width.saturating_mul(height) > MOST_PIXELS {
+            return Err(PictureError::TooLarge);
+        }
+        Ok(picture)
+    }
+
     /// A copy that is at most `size` pixels wide and high.
     pub fn fit(&self, size: usize) -> Result<Picture, PictureError> {
         let (width, height) = self.size();
@@ -213,6 +229,23 @@ mod tests {
         let wide = picture_of(100, 1, &[9; 400]);
         assert_eq!(wide.fit(50).unwrap().size(), (50, 1));
         assert_eq!(wide.fit(200).unwrap().size(), (100, 1));
+    }
+
+    #[test]
+    fn a_small_file_with_too_many_pixels_is_refused() {
+        let bitmap = |side: u32| {
+            let mut bytes = b"BM".to_vec();
+            for value in [54, 0, 54, 40, side, side, 0x0018_0001, 0, 0, 0, 0, 0, 0] {
+                bytes.extend_from_slice(&u32::to_le_bytes(value));
+            }
+            bytes.resize(200, 0);
+            bytes
+        };
+        assert!(Picture::decode_foreign(&bitmap(4)).is_ok());
+        assert!(matches!(
+            Picture::decode_foreign(&bitmap(20_000)),
+            Err(PictureError::TooLarge)
+        ));
     }
 
     #[test]

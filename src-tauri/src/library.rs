@@ -285,12 +285,12 @@ impl<'a> Library<'a> {
             ..
         } = contents.about;
         let capture = Capture {
-            picture: Picture::decode(&contents.original)?,
+            picture: Picture::decode_foreign(&contents.original)?,
             scale,
             mode,
         };
         let edit = match &contents.edit {
-            Some((document, edited)) => Some((document, Picture::decode(edited)?)),
+            Some((document, edited)) => Some((document, Picture::decode_foreign(edited)?)),
             None => None,
         };
         let record = self.add(

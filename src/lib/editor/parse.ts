@@ -35,7 +35,11 @@ function isPoint(value: Point): boolean {
 }
 
 function isArea(value: Area): boolean {
-  return isPoint(value) && isNumber(value.width) && isNumber(value.height);
+  return (
+    isPoint(value) &&
+    isWithin(value.width, 0, Number.MAX_VALUE) &&
+    isWithin(value.height, 0, Number.MAX_VALUE)
+  );
 }
 
 function isCrop(crop: Area, size: Size): boolean {

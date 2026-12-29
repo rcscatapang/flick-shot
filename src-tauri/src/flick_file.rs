@@ -30,6 +30,11 @@ const EDITED: &str = "edited.png";
 const PARTS: [&str; 4] = [ABOUT, ORIGINAL, DOCUMENT, EDITED];
 /// A larger part does not come from Flick, and could fill the memory.
 const LARGEST_PART: u64 = 1 << 30;
+/// The end of the year 9999, in milliseconds since 1970. The page cannot show
+/// every number as a date.
+const LATEST: i64 = 253_402_300_799_999;
+/// More pixels per point than any display has.
+const LARGEST_SCALE: f64 = 10.0;
 
 #[derive(Debug, thiserror::Error)]
 pub enum FileError {
@@ -100,7 +105,8 @@ fn unpack(bytes: &[u8]) -> Result<Contents, FileError> {
         }
     }
     let about: About = serde_json::from_slice(&about).map_err(|_| FileError::Damaged)?;
-    if !(about.scale.is_finite() && about.scale >= 1.0) {
+    let has_a_scale = (1.0..=LARGEST_SCALE).contains(&about.scale);
+    if !has_a_scale || !(0..=LATEST).contains(&about.taken_at) {
         return Err(FileError::Damaged);
     }
     let original = read(zip.by_name(ORIGINAL)?)?;
@@ -260,10 +266,16 @@ mod tests {
         for bytes in [&b"no zip"[..], &good[..good.len() / 2], &changed] {
             assert!(matches!(unpack(bytes), Err(FileError::Damaged)));
         }
-        let mut tiny = contents();
-        tiny.about.scale = 0.0;
-        let tiny = unpack(&pack(&tiny).unwrap());
-        assert!(matches!(tiny, Err(FileError::Damaged)));
+        for (scale, taken_at) in [(0.0, 1000), (1e9, 1000), (2.0, -1), (2.0, LATEST + 1)] {
+            let mut wrong = contents();
+            wrong.about.scale = scale;
+            wrong.about.taken_at = taken_at;
+            let wrong = unpack(&pack(&wrong).unwrap());
+            assert!(
+                matches!(wrong, Err(FileError::Damaged)),
+                "{scale} {taken_at}"
+            );
+        }
     }
 
     #[test]

@@ -193,6 +193,11 @@ test("a saved document is read again, and a damaged one is refused", () => {
         { ...redaction, area: { x: 0, y: 0, width: null, height: 1 } },
       ],
     },
+    {
+      annotations: [
+        { ...redaction, area: { x: 9, y: 9, width: -5, height: 1 } },
+      ],
+    },
     { annotations: [{ ...redaction, color: "url(x)" }] },
   ];
   for (const change of damaged) {
