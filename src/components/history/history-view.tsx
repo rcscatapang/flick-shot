@@ -16,13 +16,20 @@ import {
   type Selection,
 } from "@/lib/grid";
 import { ARROWS } from "@/lib/keys";
-import { KIND_NAMES, type CaptureRecord, type Kinds } from "@/lib/library";
+import {
+  countOf,
+  KIND_NAMES,
+  type CaptureRecord,
+  type Kinds,
+} from "@/lib/library";
 import { showMenu } from "@/lib/show-menu";
 
 /** The narrowest item, in points. Items grow until they fill the row. */
 const MIN_WIDTH = 168;
 /** How long a button shows that it worked, in milliseconds. */
 const DONE_TIME = 1200;
+/** The most captures that open or pin without a question. Each gets a window. */
+const MANY = 10;
 
 const COMMANDS = {
   open: "open_editor",
@@ -62,6 +69,7 @@ export function HistoryView({ kind, captures, error, onError }: Props) {
 
   async function run(command: Command, on = ids) {
     try {
+      if (!(await agreesTo(command, on.length))) return;
       for (const id of on) await invoke(COMMANDS[command], { id });
       onError(null);
       setDone(command);
@@ -73,7 +81,7 @@ export function HistoryView({ kind, captures, error, onError }: Props) {
 
   async function remove(on = ids) {
     if (on.length === 0) return;
-    const what = on.length === 1 ? "this capture" : `${on.length} captures`;
+    const what = on.length === 1 ? "this capture" : countOf(on.length);
     const answer = await message("You can't undo this.", {
       title: `Delete ${what}?`,
       kind: "warning",
@@ -280,7 +288,19 @@ export function HistoryView({ kind, captures, error, onError }: Props) {
   );
 }
 
+/** Asks before a command opens many windows. */
+async function agreesTo(command: Command, count: number): Promise<boolean> {
+  const opensWindows = command === "open" || command === "pin";
+  if (!opensWindows || count <= MANY) return true;
+  const action = command === "open" ? "Open" : "Pin";
+  const answer = await message("Each one gets its own window.", {
+    title: `${action} ${countOf(count)}?`,
+    buttons: { ok: action, cancel: "Cancel" },
+  });
+  return answer === action;
+}
+
 function summary(shown: number, selected: number): string {
-  if (selected > 0) return `${selected} of ${shown} selected`;
-  return shown === 1 ? "1 capture" : `${shown} captures`;
+  if (selected === 0) return countOf(shown);
+  return `${selected.toLocaleString()} of ${shown.toLocaleString()} selected`;
 }

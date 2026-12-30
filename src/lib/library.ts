@@ -39,6 +39,11 @@ export const KIND_ICONS: Record<Kinds, string> = {
   scrolling: "scroll",
 };
 
+export function countOf(captures: number): string {
+  const noun = captures === 1 ? "capture" : "captures";
+  return `${captures.toLocaleString()} ${noun}`;
+}
+
 /** What was read in a picture. */
 export interface Found {
   lines: string[];

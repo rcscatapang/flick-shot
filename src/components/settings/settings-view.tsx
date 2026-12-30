@@ -6,6 +6,7 @@ import { Button } from "@/components/button";
 import { Choice, Group, Row, Toggle } from "@/components/settings/fields";
 import { ShortcutRow } from "@/components/settings/shortcut-row";
 import { useSettings } from "@/hooks/use-settings";
+import { countOf } from "@/lib/library";
 import type { Tool } from "@/lib/selection";
 import { TOOL_NAMES, type Settings } from "@/lib/settings";
 
@@ -57,9 +58,8 @@ export function SettingsView({ page }: { page: Page }) {
   async function askAboutStored(keepHistory: boolean): Promise<boolean> {
     const stored = await invoke<unknown[]>("list_captures");
     if (!keepHistory && stored.length > 0) {
-      const captures = stored.length === 1 ? "capture" : "captures";
       const answer = await message("You can't undo this.", {
-        title: `Do you also want to delete the ${stored.length} ${captures} in your history?`,
+        title: `Do you also want to delete the ${countOf(stored.length)} in your history?`,
         buttons: { yes: "Delete", no: "Keep", cancel: "Cancel" },
       });
       if (answer !== "Delete" && answer !== "Keep") return false;
