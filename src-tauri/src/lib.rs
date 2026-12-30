@@ -100,6 +100,7 @@ pub fn run() {
             history::delete_all_captures,
             output::copy_capture,
             output::save_capture,
+            output::show_in_finder,
             quit::stay_open,
             pins::pin_capture,
             pins::move_pin,

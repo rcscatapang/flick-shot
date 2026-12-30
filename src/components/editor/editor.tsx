@@ -61,6 +61,10 @@ const HINTS: Partial<Record<EditorTool, string>> = {
   background: "Choose a background on the right.",
 };
 
+/** A message below the picture. A saved file can be shown in Finder. */
+type Notice =
+  { kind: "message"; text: string } | { kind: "saved"; path: string };
+
 interface Props {
   record: CaptureRecord;
   image: HTMLImageElement;
@@ -74,7 +78,7 @@ export function Editor({ record, image, document: opened }: Props) {
   const [choices, setChoices] = useState(savedChoices);
   const [selected, setSelected] = useState<number | null>(null);
   const [cropRatio, setCropRatio] = useState<number | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
 
   const document = history.present;
@@ -137,6 +141,11 @@ export function Editor({ record, image, document: opened }: Props) {
       change(replaceAnnotation(document, withLook(chosen, changes, scale)));
   }
 
+  /** `null` takes the last message away. */
+  function showMessage(text: string | null) {
+    setNotice(text === null ? null : { kind: "message", text });
+  }
+
   /**
    * Writes the edited picture, which copy, save, drag, and pins then use. Rust
    * also puts it in place of the capture on the clipboard and in the folder.
@@ -148,14 +157,14 @@ export function Editor({ record, image, document: opened }: Props) {
   }
 
   /** Returns whether the action worked. */
-  async function run(action: () => Promise<string | null>): Promise<boolean> {
+  async function run(action: () => Promise<Notice | null>): Promise<boolean> {
     if (busy) return false;
     setBusy(true);
     try {
       setNotice(await action());
       return true;
     } catch (reason) {
-      setNotice(String(reason));
+      showMessage(String(reason));
       return false;
     } finally {
       setBusy(false);
@@ -166,20 +175,21 @@ export function Editor({ record, image, document: opened }: Props) {
     run(async () => {
       await keep();
       await invoke("copy_capture", { id: record.id });
-      return "Copied";
+      return { kind: "message", text: "Copied" };
     });
 
   const copyText = () =>
     run(async () => {
       await keep();
       await invoke("copy_capture_text", { id: record.id });
-      return "Copied the text";
+      return { kind: "message", text: "Copied the text" };
     });
 
   const save = () =>
     run(async () => {
       await keep();
-      return `Saved to ${await invoke<string>("save_capture", { id: record.id })}`;
+      const path = await invoke<string>("save_capture", { id: record.id });
+      return { kind: "saved", path };
     });
 
   /** Saves a file that can be edited again. */
@@ -203,7 +213,13 @@ export function Editor({ record, image, document: opened }: Props) {
       if (!path) return null;
       await keep();
       await invoke("save_flick_file", { id: record.id, path });
-      return `Saved to ${path}`;
+      return { kind: "saved", path };
+    });
+
+  const showInFinder = (path: string) =>
+    run(async () => {
+      await invoke("show_in_finder", { path });
+      return { kind: "saved", path };
     });
 
   const done = () =>
@@ -385,7 +401,7 @@ export function Editor({ record, image, document: opened }: Props) {
             kind={kind}
             look={shownLook}
             onChange={changeLook}
-            onError={setNotice}
+            onError={showMessage}
           />
         )}
         {chosen && (
@@ -418,7 +434,7 @@ export function Editor({ record, image, document: opened }: Props) {
             selected={selected}
             onSelect={setSelected}
             onChange={change}
-            onError={setNotice}
+            onError={showMessage}
           />
         </div>
         {tool === "background" && (
@@ -429,14 +445,24 @@ export function Editor({ record, image, document: opened }: Props) {
             onHoldZoom={holdZoom}
             onChange={change}
             onAmend={(next) => setHistory((before) => amend(before, next))}
-            onError={setNotice}
+            onError={showMessage}
           />
         )}
       </div>
       <footer className="flex min-h-8 shrink-0 items-center justify-between gap-4 border-t px-3 text-xs text-muted-foreground">
-        <p role="status" className="min-w-0 py-1 wrap-anywhere select-text">
-          {notice ?? sizeOf(document, scale)}
-        </p>
+        <div
+          role="status"
+          className="flex min-w-0 py-1 wrap-anywhere select-text"
+        >
+          {notice?.kind === "saved" && (
+            <SavedPath
+              path={notice.path}
+              onOpen={() => void showInFinder(notice.path)}
+            />
+          )}
+          {notice?.kind === "message" && notice.text}
+          {!notice && sizeOf(document, scale)}
+        </div>
         <ZoomControl
           percent={Math.round((zoom / actualSize) * 100)}
           onZoomIn={zoomIn}
@@ -446,6 +472,27 @@ export function Editor({ record, image, document: opened }: Props) {
         />
       </footer>
     </main>
+  );
+}
+
+/** A long folder is cut off before the name of the file is. */
+function SavedPath({ path, onOpen }: { path: string; onOpen: () => void }) {
+  const nameAt = path.lastIndexOf("/") + 1;
+  return (
+    <>
+      <span className="mr-1 shrink-0">Saved to</span>
+      <button
+        type="button"
+        title={`${path}\nShow in Finder`}
+        onClick={onOpen}
+        className="flex min-w-0 rounded-sm whitespace-pre underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <span className="min-w-0 shrink-999 truncate">
+          {path.slice(0, nameAt)}
+        </span>
+        <span className="min-w-0 truncate">{path.slice(nameAt)}</span>
+      </button>
+    </>
   );
 }
 

@@ -8,7 +8,8 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use objc2_foundation::{ns_string, NSDate, NSDateFormatter, NSLocale};
+use objc2_app_kit::NSWorkspace;
+use objc2_foundation::{ns_string, NSArray, NSDate, NSDateFormatter, NSLocale, NSURL};
 use serde::Deserialize;
 use tauri::AppHandle;
 
@@ -226,6 +227,20 @@ pub fn saved_file(path: PathBuf) -> io::Result<SavedFile> {
 pub fn save_capture(app: AppHandle, id: i64) -> Result<PathBuf, String> {
     let folder = settings::save_folder(&app);
     save_to(&app, id, &folder)
+}
+
+/// Opens the folder of a file with the file selected.
+#[tauri::command]
+pub fn show_in_finder(path: PathBuf) -> Result<(), String> {
+    const GONE: &str = "The file is no longer there.";
+    // A person can move or delete the file after it was saved.
+    if !path.exists() {
+        return Err(GONE.to_owned());
+    }
+    let url = NSURL::from_file_path(&path).ok_or(GONE)?;
+    NSWorkspace::sharedWorkspace()
+        .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
+    Ok(())
 }
 
 pub fn save_to(app: &AppHandle, id: i64, folder: &Path) -> Result<PathBuf, String> {
