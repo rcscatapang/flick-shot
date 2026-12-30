@@ -16,6 +16,7 @@ use crate::{
     export::{self, Edit},
     history,
     library::{self, Library, Record},
+    output,
     picture::{Format, Picture, PictureError},
     pins, thumbnails, windows,
 };
@@ -134,6 +135,7 @@ pub fn save_edit(app: AppHandle, request: Request) -> Result<Record, String> {
         .split_at_checked(header.overlay_length)
         .ok_or("The edit is not complete.")?;
     let record = library::with(&app, |library| store(library, &header, overlay, backdrop))?;
+    output::update_copies(&app, record.id);
     thumbnails::update(&app, &record);
     pins::update(&app, &record);
     history::changed(&app);

@@ -1,6 +1,9 @@
 //! Takes one capture and hands it on.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    io,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -16,7 +19,8 @@ use crate::{
     picture::{Picture, PictureError},
     presets,
     screen::{self, Frozen, ScreenError},
-    settings, sound,
+    settings::{self, Settings},
+    sound,
     store::Store,
     text::TextError,
     thumbnails,
@@ -47,6 +51,8 @@ pub enum CaptureError {
     Library(#[from] LibraryError),
     #[error(transparent)]
     App(#[from] tauri::Error),
+    #[error("The saved file could not be read: {0}")]
+    SavedFile(#[from] io::Error),
     #[error("The area is empty.")]
     EmptyArea,
     #[error("The display is not connected.")]
@@ -184,14 +190,44 @@ pub fn deliver(app: &AppHandle, capture: &Capture, display: u32) -> Result<(), C
     }
     history::changed(app);
     if settings.copy_after_capture {
-        clipboard::copy_png(&source.for_clipboard(&settings)?)?;
+        // The capture must still be saved.
+        if let Err(error) = copy(app, id, &source, &settings) {
+            thumbnails::show_notice(app, error.to_string());
+        }
     }
-    if settings.save_after_capture {
-        source.save(&settings, &settings::save_folder(app), &name)?;
-    }
+    let saved = if settings.save_after_capture {
+        save(app, id, &source, &settings, &name)
+    } else {
+        Ok(())
+    };
     history::release(app, id);
     // Last, because a long history can take a while.
     history::delete_old(app);
+    saved
+}
+
+fn copy(
+    app: &AppHandle,
+    id: i64,
+    source: &Source,
+    settings: &Settings,
+) -> Result<(), CaptureError> {
+    Ok(clipboard::copy_capture(
+        app,
+        id,
+        &source.for_clipboard(settings)?,
+    )?)
+}
+
+fn save(
+    app: &AppHandle,
+    id: i64,
+    source: &Source,
+    settings: &Settings,
+    name: &str,
+) -> Result<(), CaptureError> {
+    let path = source.save(settings, &settings::save_folder(app), name)?;
+    library::of(app)?.remember_saved_file(id, &output::saved_file(path)?)?;
     Ok(())
 }
 

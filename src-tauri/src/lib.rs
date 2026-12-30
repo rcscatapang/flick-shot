@@ -54,6 +54,7 @@ pub fn run() {
         .activate_ignoring_other_apps(false)
         .manage(selection::Selection::default())
         .manage(countdown::Countdown::default())
+        .manage(clipboard::Copied::default())
         .manage(scrolling::Scrolling::default())
         .manage(thumbnails::Thumbnails::default())
         .manage(pins::Pins::default())

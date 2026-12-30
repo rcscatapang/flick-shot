@@ -101,6 +101,14 @@ pub struct Entry {
     pub kept: bool,
 }
 
+/// The file that Flick saved right after a capture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedFile {
+    pub path: PathBuf,
+    /// Milliseconds since 1970. Another time means that someone changed it.
+    pub modified: i64,
+}
+
 pub struct Library<'a> {
     store: &'a Store,
     folder: PathBuf,
@@ -186,6 +194,31 @@ impl<'a> Library<'a> {
             connection.prepare(&format!("SELECT {COLUMNS} FROM captures ORDER BY id DESC"))?;
         let records = query.query_map([], read_record)?;
         Ok(records.collect::<Result<_, _>>()?)
+    }
+
+    pub fn saved_file(&self, id: i64) -> Result<Option<SavedFile>, LibraryError> {
+        let (path, modified): (Option<String>, Option<i64>) = self
+            .store
+            .connection()
+            .query_row(
+                "SELECT saved_path, saved_modified FROM captures WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or(LibraryError::Gone)?;
+        Ok(path.zip(modified).map(|(path, modified)| SavedFile {
+            path: PathBuf::from(path),
+            modified,
+        }))
+    }
+
+    pub fn remember_saved_file(&self, id: i64, file: &SavedFile) -> Result<(), LibraryError> {
+        self.store.connection().execute(
+            "UPDATE captures SET saved_path = ?2, saved_modified = ?3 WHERE id = ?1",
+            params![id, file.path.to_string_lossy(), file.modified],
+        )?;
+        Ok(())
     }
 
     pub fn added_before(&self, limit: i64) -> Result<Vec<i64>, LibraryError> {
@@ -484,6 +517,21 @@ mod tests {
         assert_eq!(pixels_of(&top)[..16], [255; 16]);
         assert_eq!(preview_of(4, 12).size(), (4, 12));
         assert_eq!(preview_of(1, 100).size(), (1, 1));
+    }
+
+    #[test]
+    fn the_saved_file_of_a_capture_is_remembered() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path()).unwrap();
+        let library = Library::new(&store, folder.path().join(CAPTURES));
+        let id = library.add(&capture(), entry(1000)).unwrap().id;
+        assert_eq!(library.saved_file(id).unwrap(), None);
+        let file = SavedFile {
+            path: "/a/b.png".into(),
+            modified: 7,
+        };
+        library.remember_saved_file(id, &file).unwrap();
+        assert_eq!(library.saved_file(id).unwrap(), Some(file));
     }
 
     #[test]

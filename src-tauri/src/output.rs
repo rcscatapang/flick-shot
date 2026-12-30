@@ -5,6 +5,7 @@ use std::{
     fs::{self, OpenOptions},
     io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
+    time::UNIX_EPOCH,
 };
 
 use objc2_foundation::{ns_string, NSDate, NSDateFormatter, NSLocale};
@@ -15,9 +16,10 @@ use crate::{
     canvas::Canvas,
     clipboard,
     geometry::PixelRect,
-    library::{self, Library, LibraryError, Record},
+    library::{self, Library, LibraryError, Record, SavedFile},
     picture::{Format, Picture, PictureError},
     settings::{self, FileFormat, Settings},
+    thumbnails,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -29,6 +31,10 @@ pub enum OutputError {
     // The reason comes first, because a long path can push it out of view.
     #[error("Flick could not save: {reason}. The folder is {}", folder.display())]
     Folder { folder: PathBuf, reason: io::Error },
+    #[error("{reason}", reason = .0)]
+    File(#[from] io::Error),
+    #[error("Something else changed {}", .0.display())]
+    Changed(PathBuf),
 }
 
 /// A stored capture on its way out of Flick.
@@ -111,6 +117,37 @@ impl Source {
             format!(".{extension}")
         }
     }
+
+    /// Writes the picture over a file that Flick saved before. It keeps its
+    /// format, and its name unless `@2x` became wrong. A file that someone else
+    /// changed stays as it is.
+    fn replace(&self, settings: &Settings, file: &SavedFile) -> Result<SavedFile, OutputError> {
+        if saved_file(file.path.clone())? != *file {
+            return Err(OutputError::Changed(file.path.clone()));
+        }
+        let is_jpeg = file.path.extension().is_some_and(|name| name == "jpg");
+        let settings = Settings {
+            format: if is_jpeg {
+                FileFormat::Jpeg
+            } else {
+                FileFormat::Png
+            },
+            ..settings.clone()
+        };
+        let (bytes, extension) = self.for_file(&settings)?;
+        let folder = file.path.parent().unwrap_or(Path::new("/"));
+        let old_name = file.path.file_name().unwrap_or_default().to_string_lossy();
+        let stem = file.path.file_stem().unwrap_or_default().to_string_lossy();
+        let name = stem.strip_suffix(RETINA).unwrap_or(&stem);
+        let ending = self.ending(&settings, extension);
+        if old_name == format!("{name}{ending}") {
+            library::write(folder, &old_name, &bytes)?;
+            return Ok(saved_file(file.path.clone())?);
+        }
+        let path = write_new(folder, name, &ending, &bytes)?;
+        fs::remove_file(&file.path)?;
+        Ok(saved_file(path)?)
+    }
 }
 
 /// Whether an edit leaves the editor with fewer pixels than it has.
@@ -137,7 +174,51 @@ pub fn copy_capture(app: AppHandle, id: i64) -> Result<(), String> {
     let png = source
         .for_clipboard(&settings::current(&app))
         .map_err(|e| e.to_string())?;
-    clipboard::copy_png(&png).map_err(|e| e.to_string())
+    clipboard::copy_capture(&app, id, &png).map_err(|e| e.to_string())
+}
+
+/// Brings the clipboard and the saved file up to date after an edit. Otherwise
+/// they keep showing what the edit hides.
+pub fn update_copies(app: &AppHandle, id: i64) {
+    if clipboard::has_capture(app, id) {
+        if let Err(error) = copy_capture(app.clone(), id) {
+            thumbnails::show_notice(
+                app,
+                format!("The clipboard still has the capture without your changes: {error}"),
+            );
+        }
+    }
+    if let Err(error) = update_saved_file(app, id) {
+        thumbnails::show_notice(
+            app,
+            format!("The saved file still shows the capture without your changes: {error}"),
+        );
+    }
+}
+
+fn update_saved_file(app: &AppHandle, id: i64) -> Result<(), String> {
+    let Some(file) = library::with(app, |library| library.saved_file(id))? else {
+        return Ok(());
+    };
+    // It was moved or deleted.
+    if !file.path.exists() {
+        return Ok(());
+    }
+    let (source, _) = source(app, id)?;
+    let file = source
+        .replace(&settings::current(app), &file)
+        .map_err(|e| e.to_string())?;
+    library::with(app, |library| library.remember_saved_file(id, &file))
+}
+
+/// The file as it is now, to find out later whether someone changed it.
+pub fn saved_file(path: PathBuf) -> io::Result<SavedFile> {
+    let modified = fs::metadata(&path)?.modified()?;
+    let since = modified.duration_since(UNIX_EPOCH).unwrap_or_default();
+    Ok(SavedFile {
+        path,
+        modified: since.as_millis() as i64,
+    })
 }
 
 /// Saves to the folder from the settings and returns the new file.
@@ -286,6 +367,49 @@ mod tests {
         for (source, settings, name) in cases {
             let path = source.save(&settings, folder.path(), "Retina").unwrap();
             assert_eq!(path.file_name().unwrap(), name);
+        }
+    }
+
+    #[test]
+    fn an_edit_replaces_the_saved_file_unless_someone_changed_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = Settings::default();
+        let before = source_of(picture_of(1, 1, &[1, 1, 1, 255]));
+        let after = source_of(picture_of(1, 1, &[9, 9, 9, 255]));
+        let path = before.save(&settings, folder.path(), "Flick").unwrap();
+        let file = saved_file(path.clone()).unwrap();
+
+        let file = after.replace(&settings, &file).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), after.png);
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+
+        let old = SavedFile {
+            modified: file.modified - 1,
+            ..file
+        };
+        assert!(matches!(
+            before.replace(&settings, &old),
+            Err(OutputError::Changed(_))
+        ));
+        assert_eq!(fs::read(&path).unwrap(), after.png);
+    }
+
+    #[test]
+    fn an_edit_with_other_pixels_per_point_also_changes_the_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = Settings::default();
+        let retina = source_of(picture_of(4, 2, &[200; 32]));
+        let reduced = Source {
+            reduced: true,
+            ..source_of(picture_of(2, 1, &[9; 8]))
+        };
+        let path = retina.save(&settings, folder.path(), "Flick").unwrap();
+        let mut file = saved_file(path).unwrap();
+        for (source, name) in [(&reduced, "Flick.png"), (&retina, "Flick@2x.png")] {
+            file = source.replace(&settings, &file).unwrap();
+            assert_eq!(file.path, folder.path().join(name));
+            assert_eq!(fs::read(&file.path).unwrap(), source.png);
+            assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
         }
     }
 

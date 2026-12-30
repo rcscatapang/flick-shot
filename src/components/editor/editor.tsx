@@ -127,7 +127,10 @@ export function Editor({ record, image, document: opened }: Props) {
       change(replaceAnnotation(document, withLook(chosen, changes, scale)));
   }
 
-  /** Writes the edited picture, which copy, save, drag, and pins then use. */
+  /**
+   * Writes the edited picture, which copy, save, drag, and pins then use. Rust
+   * also puts it in place of the capture on the clipboard and in the folder.
+   */
   async function keep() {
     if (document === saved) return;
     await saveEdit(record.id, document, image, scale);

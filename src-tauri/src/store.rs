@@ -27,16 +27,20 @@ const SCHEMA: &str = "
         version INTEGER NOT NULL DEFAULT 0,
         redacted INTEGER NOT NULL DEFAULT 0,
         added_at INTEGER NOT NULL,
-        kept INTEGER NOT NULL
+        kept INTEGER NOT NULL,
+        saved_path TEXT,
+        saved_modified INTEGER
     ) STRICT;
 ";
 /// Columns that came after the first version of `captures`. A file from an older
 /// Flick gets them when it opens.
-const ADDED_COLUMNS: [(&str, &str); 4] = [
+const ADDED_COLUMNS: [(&str, &str); 6] = [
     ("version", "INTEGER NOT NULL DEFAULT 0"),
     ("redacted", "INTEGER NOT NULL DEFAULT 0"),
     ("added_at", "INTEGER NOT NULL DEFAULT 0"),
     ("kept", "INTEGER NOT NULL DEFAULT 1"),
+    ("saved_path", "TEXT"),
+    ("saved_modified", "INTEGER"),
 ];
 
 #[derive(Debug, thiserror::Error)]

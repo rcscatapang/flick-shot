@@ -98,6 +98,7 @@ export function SettingsView({ page }: { page: Page }) {
                 />
                 <Toggle
                   label="Save to the folder"
+                  hint="Your edits replace this file, but not a copy that you save yourself."
                   checked={settings.saveAfterCapture}
                   onChange={(saveAfterCapture) => change({ saveAfterCapture })}
                 />
