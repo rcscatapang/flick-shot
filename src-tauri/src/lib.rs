@@ -27,6 +27,7 @@ mod scrolling;
 mod selection;
 mod settings;
 mod shortcuts;
+mod sound;
 mod stitch;
 mod store;
 mod symbols;

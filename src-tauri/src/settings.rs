@@ -29,6 +29,7 @@ const CHANGED_EVENT: &str = "settings-changed";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    pub play_sound: bool,
     pub copy_after_capture: bool,
     pub save_after_capture: bool,
     pub folder: PathBuf,
@@ -114,6 +115,7 @@ pub enum ThumbnailSize {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            play_sound: true,
             copy_after_capture: true,
             save_after_capture: false,
             folder: PathBuf::new(),

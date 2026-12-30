@@ -11,7 +11,7 @@ use crate::{editor, history, quit};
 const MAIN: &str = "main";
 const SETTINGS: &str = "settings";
 /// In points. The height fits the longest page of the settings.
-const SETTINGS_SIZE: (f64, f64) = (580.0, 510.0);
+const SETTINGS_SIZE: (f64, f64) = (580.0, 536.0);
 
 /// The Dock icon comes first, because macOS does not focus the windows of an
 /// app without one.

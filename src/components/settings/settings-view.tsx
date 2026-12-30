@@ -87,6 +87,11 @@ export function SettingsView({ page }: { page: Page }) {
               </Group>
               <Group title="After a capture">
                 <Toggle
+                  label="Play a sound"
+                  checked={settings.playSound}
+                  onChange={(playSound) => change({ playSound })}
+                />
+                <Toggle
                   label="Copy to the clipboard"
                   checked={settings.copyAfterCapture}
                   onChange={(copyAfterCapture) => change({ copyAfterCapture })}

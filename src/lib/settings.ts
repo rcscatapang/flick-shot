@@ -5,6 +5,7 @@ export type Corner = "bottomLeft" | "bottomRight" | "topLeft" | "topRight";
 export type ThumbnailSize = "small" | "medium" | "large";
 
 export interface Settings {
+  playSound: boolean;
   copyAfterCapture: boolean;
   saveAfterCapture: boolean;
   folder: string;

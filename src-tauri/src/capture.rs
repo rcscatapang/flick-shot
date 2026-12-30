@@ -16,7 +16,7 @@ use crate::{
     picture::{Picture, PictureError},
     presets,
     screen::{self, Frozen, ScreenError},
-    settings,
+    settings, sound,
     store::Store,
     text::TextError,
     thumbnails,
@@ -156,6 +156,10 @@ fn add_shadow(window: &Picture, scale: f64) -> Result<Picture, PictureError> {
 /// so that a full clipboard or a missing folder never loses it.
 pub fn deliver(app: &AppHandle, capture: &Capture, display: u32) -> Result<(), CaptureError> {
     let settings = settings::current(app);
+    // First, because storing a large capture takes a moment.
+    if settings.play_sound {
+        sound::play_capture();
+    }
     let library = library::of(app)?;
     let entry = Entry {
         taken_at: now(),
