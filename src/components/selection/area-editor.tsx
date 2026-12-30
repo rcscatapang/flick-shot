@@ -1,6 +1,7 @@
 import type { PointerEvent } from "react";
 
-import { SelectedArea, SizeLabel } from "@/components/selection/marks";
+import { SelectedArea } from "@/components/selection/marks";
+import { SizeFields } from "@/components/selection/size-fields";
 import {
   HANDLES,
   moveArea,
@@ -26,11 +27,19 @@ interface Props {
   area: Area;
   scale: number;
   ratio: number | null;
+  /** Something else is below the area, so its size goes inside. */
+  labelAtTop: boolean;
   onChange: (area: Area) => void;
 }
 
 /** An area that can be moved and resized before it is captured. */
-export function AreaEditor({ area, scale, ratio, onChange }: Props) {
+export function AreaEditor({
+  area,
+  scale,
+  ratio,
+  labelAtTop,
+  onChange,
+}: Props) {
   function move(from: Point, to: Point) {
     const by = { x: to.x - from.x, y: to.y - from.y };
     onChange(moveArea(area, by, displaySize()));
@@ -42,7 +51,13 @@ export function AreaEditor({ area, scale, ratio, onChange }: Props) {
         className="size-full cursor-move"
         onPointerDown={(event) => drag(event, move)}
       />
-      <SizeLabel area={area} scale={scale} />
+      <SizeFields
+        area={area}
+        scale={scale}
+        ratio={ratio}
+        labelAtTop={labelAtTop}
+        onChange={onChange}
+      />
       {HANDLES.map((handle) => (
         <div
           key={handle}

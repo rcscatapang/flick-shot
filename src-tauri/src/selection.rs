@@ -13,6 +13,7 @@ use std::{
 use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua,
     NSApplicationDidChangeScreenParametersNotification, NSScreen, NSWindowAnimationBehavior,
 };
 use objc2_foundation::{NSNotification, NSNotificationCenter};
@@ -283,6 +284,10 @@ fn show(app: &AppHandle, open: &Open) -> tauri::Result<()> {
         let window = panel.as_panel();
         // macOS zooms a new window in, which would move the whole screen.
         window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+        // The screen below is darkened, so the controls on it are always dark.
+        // SAFETY: AppKit has this name for as long as it runs.
+        let dark = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua });
+        window.setAppearance(dark.as_deref());
         window.setFrame_display(screen.frame(), false);
         backdrop::show(&panel.content_view(), &frozen.picture, mtm);
         let started = open.on(frozen.display);
@@ -363,8 +368,9 @@ pub fn cancel_selection(app: AppHandle) {
     close(&app);
 }
 
-/// Closes the selection and captures `target` on the page's display. With a
-/// `delay` in seconds, it captures what is on screen after the countdown.
+/// Closes the selection and captures `target` on the page's display, or the
+/// whole display that has the pointer. With a `delay` in seconds, it captures
+/// what is on screen after the countdown.
 #[tauri::command]
 pub async fn finish_selection(
     window: WebviewWindow,
@@ -383,6 +389,11 @@ pub async fn finish_selection(
 }
 
 fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), CaptureError> {
+    let id = match target {
+        // The page with the keys can be on another display than the pointer.
+        Target::Fullscreen => screen::display_with_pointer().unwrap_or(id),
+        Target::Area { .. } | Target::Window { .. } => id,
+    };
     let open = close(app).ok_or(CaptureError::NoDisplay)?;
     let frozen = open.display(id).ok_or(CaptureError::NoDisplay)?;
     if let (Tool::Scrolling, Target::Area { area }) = (open.tool, target) {

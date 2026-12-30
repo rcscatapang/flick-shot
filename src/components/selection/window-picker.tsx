@@ -24,7 +24,7 @@ export function WindowPicker({
 
   return (
     <div
-      className="absolute inset-0 cursor-pointer"
+      className="absolute inset-0 cursor-camera"
       onPointerMove={(event) =>
         setPointer({ x: event.clientX, y: event.clientY })
       }

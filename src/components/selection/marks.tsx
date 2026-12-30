@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import type { Area, Point } from "@/lib/area";
 
@@ -25,19 +25,42 @@ export function SelectedArea({
   );
 }
 
-export function SizeLabel({ area, scale }: { area: Area; scale: number }) {
+/** Goes below the area, or into it at the edge of the display or `atTop`. */
+export function AreaLabel({
+  area,
+  atTop = false,
+  children,
+}: {
+  area: Area;
+  atTop?: boolean;
+  children: ReactNode;
+}) {
   const fitsBelow = area.y + area.height + 32 < window.innerHeight;
   const fitsRight = area.x + 110 < window.innerWidth;
+  let place: CSSProperties = { bottom: 8 };
+  if (atTop) place = { top: 8 };
+  else if (fitsBelow) place = { top: "calc(100% + 8px)" };
   return (
-    <span
-      className="absolute rounded-full bg-black/70 px-2 py-1 text-xs whitespace-nowrap text-white tabular-nums"
+    <div
+      className="glass absolute flex h-6 items-center rounded-full px-1 text-xs whitespace-nowrap tabular-nums"
+      onPointerDown={(event) => event.stopPropagation()}
       style={{
-        ...(fitsBelow ? { top: "calc(100% + 8px)" } : { bottom: 8 }),
+        ...place,
         ...(fitsRight ? { left: 0 } : { right: 0 }),
       }}
     >
-      {Math.round(area.width * scale)} × {Math.round(area.height * scale)}
-    </span>
+      {children}
+    </div>
+  );
+}
+
+export function SizeLabel({ area, scale }: { area: Area; scale: number }) {
+  return (
+    <AreaLabel area={area}>
+      <span className="px-1.5">
+        {Math.round(area.width * scale)} × {Math.round(area.height * scale)}
+      </span>
+    </AreaLabel>
   );
 }
 

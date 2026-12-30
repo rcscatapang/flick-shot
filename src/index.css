@@ -89,6 +89,16 @@
   }
 }
 
+/* As in macOS, a click takes the picture. The edge keeps it visible on a dark
+   screen. `camera.svg` is the source of both images. */
+@utility cursor-camera {
+  cursor: pointer;
+  cursor:
+    image-set(url("./assets/camera.png") 1x, url("./assets/camera@2x.png") 2x)
+      14 12,
+    pointer;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/60;
