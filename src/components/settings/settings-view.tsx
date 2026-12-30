@@ -208,7 +208,7 @@ export function SettingsView({ page }: { page: Page }) {
                 />
                 <Choice
                   label="Close by itself"
-                  hint="Never while the pointer is on it."
+                  hint="A thumbnail stays while the pointer is on it, or if history does not keep its capture."
                   value={String(settings.thumbnailSeconds ?? "never")}
                   options={{
                     never: "Never",

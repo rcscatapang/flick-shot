@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { SmallButton } from "@/components/thumbnails/small-button";
@@ -38,10 +38,12 @@ export function CaptureCard({ record, width, seconds, onClose }: Props) {
   const drag = useDragOut(id, {
     onUsed: onClose,
     onDragging: setDragging,
+    onClick: open,
     onError: setError,
   });
 
-  useAutoClose(seconds, dragging, onClose);
+  // Closing a capture that history does not hold deletes it.
+  useAutoClose(record.kept ? seconds : null, dragging, onClose);
 
   /** Returns whether the command worked. */
   async function call(command: string): Promise<boolean> {
@@ -61,6 +63,13 @@ export function CaptureCard({ record, width, seconds, onClose }: Props) {
     setTimeout(() => setDone(null), DONE_TIME);
   }
 
+  function open({ target, detail }: MouseEvent) {
+    const isOnControl =
+      target instanceof Element && target.closest("button, [role=alert]");
+    // The second click of a double-click has nothing left to do.
+    if (!isOnControl && detail <= 1) void call("open_editor");
+  }
+
   async function pin() {
     if (await call("pin_capture")) onClose();
   }
@@ -75,7 +84,6 @@ export function CaptureCard({ record, width, seconds, onClose }: Props) {
       data-card
       className="group relative flex items-center justify-center glass overflow-hidden rounded-xl"
       style={{ width, height }}
-      onDoubleClick={() => void call("open_editor")}
       {...drag}
     >
       {preview && (

@@ -16,6 +16,7 @@ function taken(id: number, date: Date): CaptureRecord {
     scale: 2,
     version: 0,
     redacted: false,
+    kept: true,
   };
 }
 

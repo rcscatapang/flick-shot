@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { CaptureCard } from "@/components/thumbnails/capture-card";
 import { NoticeCard } from "@/components/thumbnails/notice-card";
 import { usePresets } from "@/hooks/use-presets";
+import { useSwipeAway } from "@/hooks/use-swipe-away";
 import { TextCard } from "@/components/thumbnails/text-card";
 import { useSettings } from "@/hooks/use-settings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
@@ -27,6 +28,10 @@ export default function ThumbnailsPage() {
   const isReady = settings !== null;
   usePresets();
   const newest = cards.at(-1)?.key;
+  const onWheel = useSwipeAway(
+    settings?.thumbnailCorner.endsWith("Left") ? -1 : 1,
+    close,
+  );
 
   useTauriEvent<Card[]>("thumbnails-changed", setCards);
   useTauriEvent<Point | null>("thumbnails-pointer", point);
@@ -81,6 +86,7 @@ export default function ThumbnailsPage() {
   return (
     <main
       ref={page}
+      onWheel={onWheel}
       className={cn(
         "h-screen overflow-y-auto [scrollbar-width:none]",
         // Shows that there are more cards on the side of the old ones.
@@ -93,11 +99,12 @@ export default function ThumbnailsPage() {
         style={{ width: width + 2 * MARGIN, padding: MARGIN }}
       >
         {ordered.map((card) => {
-          const close = () => void invoke("close_thumbnail", { key: card.key });
+          const onClose = () => close(card.key);
           return (
             <div
               key={card.key}
               id={`card-${card.key}`}
+              data-swipe={canSwipe(card) ? card.key : undefined}
               className="rounded-xl shadow-[0_3px_12px_rgb(0_0_0/0.3)] transition duration-200 ease-out motion-reduce:transition-none starting:scale-95 starting:opacity-0"
             >
               {card.kind === "capture" && (
@@ -105,21 +112,21 @@ export default function ThumbnailsPage() {
                   record={card.record}
                   width={width}
                   seconds={settings.thumbnailSeconds}
-                  onClose={close}
+                  onClose={onClose}
                 />
               )}
               {card.kind === "notice" && (
                 <NoticeCard
                   text={card.text}
                   passing={card.passing}
-                  onClose={close}
+                  onClose={onClose}
                 />
               )}
               {card.kind === "text" && (
                 <TextCard
                   found={card.found}
                   copied={card.copied}
-                  onClose={close}
+                  onClose={onClose}
                 />
               )}
             </div>
@@ -128,4 +135,13 @@ export default function ThumbnailsPage() {
       </div>
     </main>
   );
+}
+
+function close(key: number) {
+  void invoke("close_thumbnail", { key });
+}
+
+/** Closing a capture that history does not hold deletes it, which a swipe can do by accident. */
+function canSwipe(card: Card): boolean {
+  return card.kind !== "capture" || card.record.kept;
 }

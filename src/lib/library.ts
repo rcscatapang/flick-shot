@@ -15,6 +15,8 @@ export interface CaptureRecord {
   version: number;
   /** The original still holds what a redaction hides. */
   redacted: boolean;
+  /** Whether history holds it. Otherwise it goes when nothing shows it. */
+  kept: boolean;
 }
 
 /** What the library shows. */

@@ -89,7 +89,6 @@ pub struct Record {
     /// The original still holds what a redaction hides.
     pub redacted: bool,
     /// Whether history holds it. Otherwise it goes when nothing shows it.
-    #[serde(skip)]
     pub kept: bool,
 }
 

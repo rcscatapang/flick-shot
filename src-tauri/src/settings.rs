@@ -132,7 +132,7 @@ impl Default for Settings {
             show_thumbnail: true,
             thumbnail_corner: Corner::BottomLeft,
             thumbnail_size: ThumbnailSize::Medium,
-            thumbnail_seconds: None,
+            thumbnail_seconds: Some(30),
             keep_history: true,
             history_days: Some(30),
             presets: Vec::new(),
