@@ -6,10 +6,26 @@ import { Icon } from "@/components/icon";
 import { Options } from "@/components/options";
 import { cn } from "@/lib/utils";
 import type { Kind } from "@/lib/editor/document";
-import { COLORS, saveColors, savedColors, type Look } from "@/lib/editor/tools";
+import {
+  COLORS,
+  hasColor,
+  hasSize,
+  saveColors,
+  savedColors,
+  type Look,
+} from "@/lib/editor/tools";
 
 /** The most colors that the list keeps. */
 const MAX_SAVED = 8;
+
+/** The dot of each size, in points. */
+const SIZES = [
+  { size: 1, label: "Extra small", dot: 4 },
+  { size: 2, label: "Small", dot: 6 },
+  { size: 3, label: "Medium", dot: 9 },
+  { size: 4, label: "Large", dot: 12 },
+  { size: 5, label: "Extra large", dot: 16 },
+];
 
 interface Props {
   /** What the options are for. */
@@ -21,15 +37,6 @@ interface Props {
 
 export function LookOptions({ kind, look, onChange, onError }: Props) {
   const [saved, setSaved] = useState(savedColors);
-  const hasColor =
-    kind !== "spotlight" &&
-    kind !== "image" &&
-    (kind !== "redaction" || look.method === "solid");
-  const hasSize =
-    kind !== "filled" &&
-    kind !== "spotlight" &&
-    kind !== "image" &&
-    (kind !== "redaction" || look.method !== "solid");
 
   async function pick() {
     try {
@@ -69,7 +76,7 @@ export function LookOptions({ kind, look, onChange, onError }: Props) {
           onChange={(method) => onChange({ method })}
         />
       )}
-      {hasColor && (
+      {hasColor(kind, look.method) && (
         <div
           role="group"
           aria-label="Color"
@@ -105,13 +112,32 @@ export function LookOptions({ kind, look, onChange, onError }: Props) {
           </Button>
         </div>
       )}
-      {hasSize && (
-        <Options
-          label="Size"
-          value={String(look.size)}
-          options={{ "1": "XS", "2": "S", "3": "M", "4": "L", "5": "XL" }}
-          onChange={(size) => onChange({ size: Number(size) })}
-        />
+      {hasSize(kind, look.method) && (
+        <div role="group" aria-label="Size" className="flex items-center">
+          {/* A size between two steps shows the nearest one. */}
+          {SIZES.map(({ size, label, dot }) => (
+            <button
+              key={size}
+              type="button"
+              aria-label={label}
+              aria-pressed={size === Math.round(look.size)}
+              aria-keyshortcuts={String(size)}
+              title={`${label} (${size})`}
+              onClick={() => onChange({ size })}
+              className={cn(
+                "flex size-7 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                size === Math.round(look.size)
+                  ? "bg-fill-strong"
+                  : "text-muted-foreground hover:bg-fill",
+              )}
+            >
+              <span
+                className="rounded-full bg-current"
+                style={{ width: dot, height: dot }}
+              />
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

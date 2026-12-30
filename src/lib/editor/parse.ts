@@ -89,7 +89,7 @@ function isBackground(background: Background): boolean {
 function isAnnotation(annotation: Annotation): boolean {
   const { id, color, size } = annotation;
   if (!Number.isInteger(id) || !isColor(color)) return false;
-  if (![1, 2, 3, 4, 5].includes(size)) return false;
+  if (!isWithin(size, 1, 5)) return false;
   switch (annotation.kind) {
     case "arrow":
     case "line": {

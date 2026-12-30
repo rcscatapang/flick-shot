@@ -1,4 +1,5 @@
 import type { Kind, RedactionMethod, TextStyle } from "@/lib/editor/document";
+import { readSaved } from "../saved.ts";
 
 export type EditorTool =
   Exclude<Kind, "image"> | "select" | "crop" | "background";
@@ -58,6 +59,67 @@ export const TOOLS: {
   { name: "redaction", label: "Redact", key: "x", icon: "eye.slash" },
 ];
 
+/** What a tool draws, or `null` if it does not draw. */
+export function drawnBy(tool: EditorTool): Kind | null {
+  return tool === "select" || tool === "crop" || tool === "background"
+    ? null
+    : tool;
+}
+
+interface Traits {
+  color: boolean;
+  /** Whether the size changes anything. */
+  size: boolean;
+  /** Whether its tool moves a mark that a person presses with it. */
+  movesMarks: boolean;
+  /** Whether it covers an area that a person also draws on. */
+  covers: boolean;
+}
+
+const MARK: Traits = {
+  color: true,
+  size: true,
+  movesMarks: true,
+  covers: false,
+};
+
+const TRAITS: Record<Kind, Traits> = {
+  arrow: MARK,
+  line: MARK,
+  rectangle: MARK,
+  filled: { ...MARK, size: false, covers: true },
+  ellipse: MARK,
+  // Strokes often start on another one, as in handwriting.
+  pencil: { ...MARK, movesMarks: false },
+  highlighter: { ...MARK, movesMarks: false },
+  text: { ...MARK, movesMarks: false },
+  counter: MARK,
+  spotlight: { ...MARK, color: false, size: false },
+  redaction: { ...MARK, covers: true },
+  image: { ...MARK, color: false, size: false, covers: true },
+};
+
+/** Whether a tool draws, but moves a mark that a person presses with it. */
+export function drawsAndMoves(tool: EditorTool): boolean {
+  const kind = drawnBy(tool);
+  return kind !== null && TRAITS[kind].movesMarks;
+}
+
+export function coversArea(kind: Kind): boolean {
+  return TRAITS[kind].covers;
+}
+
+/** A redaction has either a color or blocks with a size. */
+export function hasColor(kind: Kind, method: RedactionMethod): boolean {
+  if (kind === "redaction") return method === "solid";
+  return TRAITS[kind].color;
+}
+
+export function hasSize(kind: Kind, method: RedactionMethod): boolean {
+  if (kind === "redaction") return method !== "solid";
+  return TRAITS[kind].size;
+}
+
 /** What a new annotation looks like. */
 export interface Look {
   color: string;
@@ -77,33 +139,33 @@ export const COLORS = [
   "#ffffff",
 ];
 
-const DEFAULT_LOOK: Look = {
+/** What a person chose last. `size` is for a kind without its own. */
+export interface Choices extends Look {
+  sizes: Partial<Record<Kind, number>>;
+}
+
+const DEFAULT_CHOICES: Choices = {
   color: COLORS[0],
   size: 3,
+  sizes: {},
   textStyle: "plain",
   method: "solid",
 };
 
-function read<T>(name: string, fallback: T): T {
-  try {
-    const saved = localStorage.getItem(name);
-    return saved ? (JSON.parse(saved) as T) : fallback;
-  } catch {
-    // The value is damaged, and the next change replaces it.
-    return fallback;
-  }
+export function savedChoices(): Choices {
+  return { ...DEFAULT_CHOICES, ...readSaved<Partial<Choices>>("look", {}) };
 }
 
-export function savedLook(): Look {
-  return { ...DEFAULT_LOOK, ...read<Partial<Look>>("look", {}) };
+export function saveChoices(choices: Choices) {
+  localStorage.setItem("look", JSON.stringify(choices));
 }
 
-export function saveLook(look: Look) {
-  localStorage.setItem("look", JSON.stringify(look));
+export function lookFor({ sizes, ...look }: Choices, kind: Kind | null): Look {
+  return { ...look, size: (kind && sizes[kind]) ?? look.size };
 }
 
 export function savedColors(): string[] {
-  return read<string[]>("colors", []);
+  return readSaved<string[]>("colors", []);
 }
 
 export function saveColors(colors: string[]) {

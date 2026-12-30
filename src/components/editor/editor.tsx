@@ -21,7 +21,6 @@ import {
   visibleArea,
   type Annotation,
   type Document,
-  type Kind,
 } from "@/lib/editor/document";
 import { frameOf } from "@/lib/editor/background";
 import {
@@ -34,9 +33,13 @@ import {
 import { saveEdit } from "@/lib/editor/save-edit";
 import { measureText } from "@/lib/editor/text";
 import {
-  saveLook,
-  savedLook,
+  drawnBy,
+  hasSize,
+  lookFor,
+  saveChoices,
+  savedChoices,
   TOOLS,
+  type Choices,
   type EditorTool,
   type Look,
 } from "@/lib/editor/tools";
@@ -68,7 +71,7 @@ export function Editor({ record, image, document: opened }: Props) {
   const [history, setHistory] = useState(() => startHistory(opened));
   const [saved, setSaved] = useState(opened);
   const [tool, setTool] = useState<EditorTool>("arrow");
-  const [look, setLook] = useState(savedLook);
+  const [choices, setChoices] = useState(savedChoices);
   const [selected, setSelected] = useState<number | null>(null);
   const [cropRatio, setCropRatio] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -77,6 +80,11 @@ export function Editor({ record, image, document: opened }: Props) {
   const document = history.present;
   const { scale } = record;
   const chosen = document.annotations.find(({ id }) => id === selected);
+  const drawn = drawnBy(tool);
+  const kind = chosen?.kind ?? drawn;
+  /** What the next annotation looks like. */
+  const look = lookFor(choices, drawn);
+  const shownLook = chosen ? lookOf(chosen, choices) : look;
   const { size: room, ref: frame } = useSize();
   const visible =
     tool === "crop"
@@ -120,9 +128,11 @@ export function Editor({ record, image, document: opened }: Props) {
 
   /** Changes the look of what comes next, and of the selected annotation. */
   function changeLook(changes: Partial<Look>) {
-    const next = { ...look, ...changes };
-    setLook(next);
-    saveLook(next);
+    const { size, ...others } = changes;
+    const next = { ...choices, ...others };
+    if (size && kind) next.sizes = { ...choices.sizes, [kind]: size };
+    setChoices(next);
+    saveChoices(next);
     if (chosen)
       change(replaceAnnotation(document, withLook(chosen, changes, scale)));
   }
@@ -279,6 +289,11 @@ export function Editor({ record, image, document: opened }: Props) {
     }
     if (event.key === "Backspace" || event.key === "Delete") return remove();
     if (event.key === "Escape") return setSelected(null);
+    if (/^[1-5]$/.test(event.key)) {
+      if (kind && hasSize(kind, shownLook.method))
+        changeLook({ size: Number(event.key) });
+      return;
+    }
     const next = TOOLS.find(({ key }) => key === event.key.toLowerCase());
     if (next) changeTool(next.name);
   });
@@ -296,12 +311,6 @@ export function Editor({ record, image, document: opened }: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-
-  const kind: Kind | null =
-    chosen?.kind ??
-    (tool === "select" || tool === "crop" || tool === "background"
-      ? null
-      : tool);
 
   return (
     <main className="flex h-screen flex-col bg-background">
@@ -374,7 +383,7 @@ export function Editor({ record, image, document: opened }: Props) {
         {kind && (
           <LookOptions
             kind={kind}
-            look={chosen ? lookOf(chosen, look) : look}
+            look={shownLook}
             onChange={changeLook}
             onError={setNotice}
           />
@@ -478,11 +487,13 @@ function withLook(
   return { ...changed, style, area: { ...changed.area, ...needed } };
 }
 
-function lookOf(annotation: Annotation, look: Look): Look {
+function lookOf(annotation: Annotation, choices: Choices): Look {
   return {
     color: annotation.color,
     size: annotation.size,
-    textStyle: annotation.kind === "text" ? annotation.style : look.textStyle,
-    method: annotation.kind === "redaction" ? annotation.method : look.method,
+    textStyle:
+      annotation.kind === "text" ? annotation.style : choices.textStyle,
+    method:
+      annotation.kind === "redaction" ? annotation.method : choices.method,
   };
 }

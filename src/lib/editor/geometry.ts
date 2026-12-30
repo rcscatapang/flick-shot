@@ -7,7 +7,15 @@ import {
   type Size,
 } from "../area.ts";
 import type { Annotation } from "./document.ts";
-import { COUNTERS, HIGHLIGHTERS, sizeOf, STROKES } from "./sizes.ts";
+import {
+  COUNTERS,
+  FONTS,
+  HIGHLIGHTERS,
+  sizeFrom,
+  sizeOf,
+  STROKES,
+} from "./sizes.ts";
+import { coversArea, drawsAndMoves, type EditorTool } from "./tools.ts";
 
 export type HandleName = Handle | "from" | "to" | "bend";
 
@@ -136,6 +144,17 @@ export function isHit(
   }
 }
 
+/** Whether a press on an annotation moves it, instead of using the tool. */
+export function isGrabbed(
+  annotation: Annotation,
+  tool: EditorTool,
+  isSelected: boolean,
+): boolean {
+  if (tool === "select" || tool === "background") return true;
+  if (!drawsAndMoves(tool)) return false;
+  return isSelected || !coversArea(annotation.kind);
+}
+
 /** How far along a side a handle is, from 0 to 1. */
 function along(name: Handle, low: string, high: string): number {
   if (name.includes(low)) return 0;
@@ -154,6 +173,7 @@ export function areaHandles(area: Area): { name: Handle; at: Point }[] {
 
 export function handlesOf(
   annotation: Annotation,
+  scale: number,
 ): { name: HandleName; at: Point }[] {
   switch (annotation.kind) {
     case "arrow":
@@ -165,6 +185,9 @@ export function handlesOf(
       ];
     case "text":
     case "counter":
+      return areaHandles(boundsOf(annotation, scale)).filter(
+        ({ name }) => name.length === 2,
+      );
     case "pencil":
     case "highlighter":
       return [];
@@ -173,15 +196,78 @@ export function handlesOf(
   }
 }
 
+/** Handles keep this much room around a mark, in points. */
+const HANDLE_ROOM = 36;
+
+/**
+ * How far a handle moves out from a small mark, in points. Otherwise the
+ * handles cover the mark, and a press on it cannot move it. `shown` is the size
+ * of the mark on the screen.
+ */
+export function handleShift(name: HandleName, shown: Size): Point {
+  if (name === "from" || name === "to" || name === "bend") {
+    return { x: 0, y: 0 };
+  }
+  const missing = {
+    width: Math.max(HANDLE_ROOM - shown.width, 0),
+    height: Math.max(HANDLE_ROOM - shown.height, 0),
+  };
+  return {
+    x: (along(name, "w", "e") - 0.5) * missing.width,
+    y: (along(name, "n", "s") - 0.5) * missing.height,
+  };
+}
+
+/** Scales text from the corner opposite to the handle. */
+function resizeText(
+  annotation: Extract<Annotation, { kind: "text" }>,
+  handle: Handle,
+  to: Point,
+  scale: number,
+): Annotation {
+  const { area } = annotation;
+  const leftwards = handle.includes("w");
+  const upwards = handle.includes("n");
+  const wanted = {
+    width: leftwards ? area.x + area.width - to.x : to.x - area.x,
+    height: upwards ? area.y + area.height - to.y : to.y - area.y,
+  };
+  // The nearest point on the diagonal, so that both directions count.
+  const growth =
+    (wanted.width * area.width + wanted.height * area.height) /
+    (area.width ** 2 + area.height ** 2);
+  const font = sizeOf(FONTS, annotation.size, scale);
+  const size = sizeFrom(FONTS, font * growth, scale);
+  const allowed = sizeOf(FONTS, size, scale) / font;
+  const width = area.width * allowed;
+  const height = area.height * allowed;
+  return {
+    ...annotation,
+    size,
+    area: {
+      x: leftwards ? area.x + area.width - width : area.x,
+      y: upwards ? area.y + area.height - height : area.y,
+      width,
+      height,
+    },
+  };
+}
+
 export function moveHandle(
   annotation: Annotation,
   name: HandleName,
   to: Point,
   bounds: Size,
   keepRatio: boolean,
+  scale: number,
 ): Annotation {
   if (annotation.kind === "arrow" || annotation.kind === "line") {
     return { ...annotation, [name]: to };
+  }
+  if (annotation.kind === "counter") {
+    const { x, y } = annotation.at;
+    const radius = (Math.abs(to.x - x) + Math.abs(to.y - y)) / 2;
+    return { ...annotation, size: sizeFrom(COUNTERS, radius, scale) };
   }
   if (
     !("area" in annotation) ||
@@ -190,6 +276,9 @@ export function moveHandle(
     name === "bend"
   ) {
     return annotation;
+  }
+  if (annotation.kind === "text") {
+    return resizeText(annotation, name, to, scale);
   }
   const { width, height } = annotation.area;
   const ratio =

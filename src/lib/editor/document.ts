@@ -13,7 +13,10 @@ export type RedactionMethod = "solid" | "pixelate" | "blur";
 interface Common {
   id: number;
   color: string;
-  /** From 1 to 5. `sizes.ts` holds what it means for each kind. */
+  /**
+   * From 1 to 5, also between two steps. `sizes.ts` holds what it means for each
+   * kind.
+   */
   size: number;
 }
 

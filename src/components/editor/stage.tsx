@@ -37,13 +37,15 @@ import { drawBackground } from "@/lib/editor/draw-background";
 import {
   areaHandles,
   boundsOf,
+  handleShift,
   handlesOf,
+  isGrabbed,
   isHit,
   moveHandle,
   type HandleName,
 } from "@/lib/editor/geometry";
 import { loadImage, readAsDataUrl } from "@/lib/editor/images";
-import type { EditorTool, Look } from "@/lib/editor/tools";
+import { drawnBy, type EditorTool, type Look } from "@/lib/editor/tools";
 
 type Text = Extract<Annotation, { kind: "text" }>;
 
@@ -51,7 +53,13 @@ type Text = Extract<Annotation, { kind: "text" }>;
 type Gesture =
   | { kind: "create"; start: Point; annotation: Annotation }
   | { kind: "move"; start: Point; annotation: Annotation }
-  | { kind: "handle"; name: HandleName; annotation: Annotation }
+  /** `offset` is from the point that the handle stands for to the pointer. */
+  | {
+      kind: "handle";
+      name: HandleName;
+      annotation: Annotation;
+      offset: Point;
+    }
   | { kind: "crop"; start: Point }
   | { kind: "cropHandle"; name: Handle; area: Area };
 
@@ -112,6 +120,7 @@ export function Stage({
   const nextFrame = useRef(0);
   const [draft, setDraft] = useState<Document | null>(null);
   const [editing, setEditing] = useState<Text | null>(null);
+  const [overMark, setOverMark] = useState(false);
 
   const cropping = tool === "crop";
   const current = draft ?? document;
@@ -183,6 +192,13 @@ export function Stage({
     );
   }
 
+  /** What a press here would move. With Option, a tool always draws. */
+  function grabAt(at: Point, draws: boolean): Annotation | undefined {
+    const hit = hitAt(at);
+    if (!hit || (draws && drawnBy(tool))) return undefined;
+    return isGrabbed(hit, tool, hit.id === selected) ? hit : undefined;
+  }
+
   function showDraft(next: Document) {
     newest.current = next;
     if (nextFrame.current !== 0) return;
@@ -209,12 +225,14 @@ export function Stage({
     event.preventDefault();
     surface.current?.setPointerCapture(event.pointerId);
     const at = toImage(event);
+    const grabbed = grabAt(at, event.altKey);
     if (cropping) {
       gesture.current = { kind: "crop", start: at };
+    } else if (grabbed) {
+      onSelect(grabbed.id);
+      gesture.current = { kind: "move", start: at, annotation: grabbed };
     } else if (tool === "select" || tool === "background") {
-      const hit = hitAt(at);
-      onSelect(hit?.id ?? null);
-      if (hit) gesture.current = { kind: "move", start: at, annotation: hit };
+      onSelect(null);
     } else if (tool === "text") {
       const hit = hitAt(at);
       setEditing(hit?.kind === "text" ? hit : newText(at));
@@ -241,8 +259,8 @@ export function Stage({
 
   function move(event: PointerEvent) {
     const active = gesture.current;
-    if (!active) return;
     const at = toImage(event);
+    if (!active) return setOverMark(grabAt(at, event.altKey) !== undefined);
     const regular = event.shiftKey;
     switch (active.kind) {
       case "create": {
@@ -266,8 +284,9 @@ export function Stage({
         return showDraft(replaceAnnotation(document, moved));
       }
       case "handle": {
-        const { annotation, name } = active;
-        const changed = moveHandle(annotation, name, at, size, regular);
+        const { annotation, name, offset } = active;
+        const to = { x: at.x - offset.x, y: at.y - offset.y };
+        const changed = moveHandle(annotation, name, to, size, regular, scale);
         return showDraft(replaceAnnotation(document, changed));
       }
       case "crop":
@@ -356,9 +375,11 @@ export function Stage({
   const cropArea = crop ?? { x: 0, y: 0, ...size };
   let handles: { name: HandleName; at: Point }[] = [];
   if (cropping) handles = areaHandles(cropArea);
-  else if (chosen && !editing) handles = handlesOf(chosen);
+  else if (chosen && !editing) handles = handlesOf(chosen, scale);
 
-  function pressHandle(event: PointerEvent, name: HandleName) {
+  function pressHandle(event: PointerEvent, name: HandleName, on: Point) {
+    // The press goes on to the stage, where the tool draws.
+    if (event.altKey && drawnBy(tool)) return;
     event.stopPropagation();
     surface.current?.setPointerCapture(event.pointerId);
     if (cropping) {
@@ -368,7 +389,9 @@ export function Stage({
         area: cropArea,
       };
     } else if (chosen) {
-      gesture.current = { kind: "handle", name, annotation: chosen };
+      const at = toImage(event);
+      const offset = { x: at.x - on.x, y: at.y - on.y };
+      gesture.current = { kind: "handle", name, annotation: chosen, offset };
     }
   }
 
@@ -382,7 +405,18 @@ export function Stage({
     };
   }
 
+  let cursor = tool === "select" ? "default" : "crosshair";
+  if (overMark && !cropping) cursor = "move";
   const outline = chosen && !editing && onStage(boundsOf(chosen, scale));
+
+  /** Where a handle shows, in points on the stage. */
+  function placeOf(name: HandleName, at: Point): { left: number; top: number } {
+    const shift = outline ? handleShift(name, outline) : { x: 0, y: 0 };
+    return {
+      left: (at.x - view.x) * zoom + shift.x,
+      top: (at.y - view.y) * zoom + shift.y,
+    };
+  }
 
   return (
     <div
@@ -404,7 +438,7 @@ export function Stage({
           top: frame.image.y * zoom,
           width: width * zoom,
           height: height * zoom,
-          cursor: tool === "select" ? "default" : "crosshair",
+          cursor,
         }}
         onPointerDown={press}
         onPointerMove={move}
@@ -448,13 +482,9 @@ export function Stage({
         {handles.map(({ name, at }) => (
           <div
             key={name}
-            onPointerDown={(event) => pressHandle(event, name)}
+            onPointerDown={(event) => pressHandle(event, name, at)}
             className="absolute -m-1.5 size-3 rounded-full border-2 border-white bg-primary shadow-sm"
-            style={{
-              left: (at.x - view.x) * zoom,
-              top: (at.y - view.y) * zoom,
-              cursor: CURSORS[name],
-            }}
+            style={{ ...placeOf(name, at), cursor: CURSORS[name] }}
           />
         ))}
         {editing && (

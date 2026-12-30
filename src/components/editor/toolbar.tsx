@@ -2,8 +2,14 @@ import { Fragment } from "react";
 
 import { Icon } from "@/components/icon";
 import { ToolbarGroup } from "@/components/toolbar";
-import { TOOLS, type EditorTool } from "@/lib/editor/tools";
+import { drawsAndMoves, TOOLS, type EditorTool } from "@/lib/editor/tools";
 import { cn } from "@/lib/utils";
+
+function titleOf(tool: EditorTool, label: string, key: string): string {
+  const title = `${label} (${key.toUpperCase()})`;
+  if (!drawsAndMoves(tool)) return title;
+  return `${title}\nHold Option to draw on top of a mark instead of moving it.`;
+}
 
 interface Props {
   tool: EditorTool;
@@ -21,7 +27,7 @@ export function Toolbar({ tool, onChange }: Props) {
             aria-label={label}
             aria-pressed={tool === name}
             aria-keyshortcuts={key}
-            title={`${label} (${key.toUpperCase()})`}
+            title={titleOf(name, label, key)}
             onClick={() => onChange(name)}
             className={cn(
               "flex h-8 w-7.5 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50",

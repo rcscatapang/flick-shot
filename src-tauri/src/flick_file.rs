@@ -21,7 +21,8 @@ use crate::{
 };
 
 /// Grows when an older Flick can no longer read the file.
-pub const VERSION: u32 = 1;
+/// Since 2, the size of an annotation can be between two steps.
+pub const VERSION: u32 = 2;
 
 const ABOUT: &str = "flick.json";
 const ORIGINAL: &str = "original.png";
@@ -284,8 +285,16 @@ mod tests {
 
     #[test]
     fn a_newer_file_is_refused_even_if_its_fields_changed() {
-        let bytes = zip_of(&[(ABOUT, br#"{"version":2,"other":true}"#)]);
+        let about = format!(r#"{{"version":{},"other":true}}"#, VERSION + 1);
+        let bytes = zip_of(&[(ABOUT, about.as_bytes())]);
         assert!(matches!(unpack(&bytes), Err(FileError::Newer)));
+    }
+
+    #[test]
+    fn a_file_from_the_first_version_still_opens() {
+        let mut old = contents();
+        old.about.version = 1;
+        assert_eq!(unpack(&pack(&old).unwrap()).unwrap(), old);
     }
 
     #[test]
