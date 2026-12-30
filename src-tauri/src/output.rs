@@ -8,6 +8,7 @@ use std::{
 };
 
 use objc2_foundation::{ns_string, NSDate, NSDateFormatter, NSLocale};
+use serde::Deserialize;
 use tauri::AppHandle;
 
 use crate::{
@@ -37,15 +38,29 @@ pub struct Source {
     pub picture: Picture,
     /// Pixels per point.
     pub scale: f64,
+    /// Whether the editor exports it with fewer pixels than it has.
+    reduced: bool,
+}
+
+/// Ends the name of a file that has two pixels for each point.
+const RETINA: &str = "@2x";
+
+/// The part of a document that says how large the picture leaves the editor.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Export {
+    output_scale: f64,
 }
 
 impl Source {
     pub fn of(library: &Library, record: &Record) -> Result<Source, LibraryError> {
         let png = library.picture_png(record.id)?;
+        let document = library.document(record.id)?;
         Ok(Source {
             picture: Picture::decode(&png)?,
             png,
             scale: record.scale,
+            reduced: document.is_some_and(|document| is_reduced(&document)),
         })
     }
 
@@ -79,10 +94,33 @@ impl Source {
         name: &str,
     ) -> Result<PathBuf, OutputError> {
         let (bytes, extension) = self.for_file(settings)?;
-        write_new(folder, name, extension, &bytes).map_err(|reason| OutputError::Folder {
+        let ending = self.ending(settings, extension);
+        write_new(folder, name, &ending, &bytes).map_err(|reason| OutputError::Folder {
             folder: folder.to_owned(),
             reason,
         })
+    }
+
+    /// What comes after the name of a file.
+    fn ending(&self, settings: &Settings, extension: &str) -> String {
+        let is_retina = self.scale > 1.0 && !self.reduced && !shrinks(self.scale, settings);
+        if is_retina {
+            // Apps and websites read this as two pixels for each point.
+            format!("{RETINA}.{extension}")
+        } else {
+            format!(".{extension}")
+        }
+    }
+}
+
+/// Whether an edit leaves the editor with fewer pixels than it has.
+fn is_reduced(document: &str) -> bool {
+    match serde_json::from_str::<Export>(document) {
+        Ok(export) => export.output_scale < 1.0,
+        Err(error) => {
+            eprintln!("could not read the size of an edit, so its file can be named {RETINA} by mistake: {error}");
+            false
+        }
     }
 }
 
@@ -161,13 +199,14 @@ fn on_white(picture: &Picture) -> Result<Picture, PictureError> {
     canvas.into_picture()
 }
 
-/// Never replaces a file: a second one with the same name gets a number.
-fn write_new(folder: &Path, name: &str, extension: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+/// Never replaces a file: a second one with the same name gets a number, which
+/// comes before the `ending`, such as `@2x.png`.
+fn write_new(folder: &Path, name: &str, ending: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     for number in 1.. {
         let path = if number == 1 {
-            folder.join(format!("{name}.{extension}"))
+            folder.join(format!("{name}{ending}"))
         } else {
-            folder.join(format!("{name} {number}.{extension}"))
+            folder.join(format!("{name} {number}{ending}"))
         };
         let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => file,
@@ -184,8 +223,8 @@ fn write_new(folder: &Path, name: &str, extension: &str, bytes: &[u8]) -> io::Re
     unreachable!("the numbers do not end")
 }
 
-/// `Flick 2026-12-29 at 20.15.03`, in local time, from milliseconds since 1970. A colon is not allowed in the
-/// names that Finder shows.
+/// `Screenshot 2026-12-29 at 20.15.03`, in local time, from milliseconds since
+/// 1970. A colon is not allowed in the names that Finder shows.
 pub fn file_name(taken_at: i64) -> String {
     let date = NSDate::dateWithTimeIntervalSince1970(taken_at as f64 / 1000.0);
     let formatter = NSDateFormatter::new();
@@ -194,7 +233,7 @@ pub fn file_name(taken_at: i64) -> String {
         "en_US_POSIX"
     ))));
     formatter.setDateFormat(Some(ns_string!("yyyy-MM-dd 'at' HH.mm.ss")));
-    format!("Flick {}", formatter.stringFromDate(&date))
+    format!("Screenshot {}", formatter.stringFromDate(&date))
 }
 
 #[cfg(test)]
@@ -207,6 +246,7 @@ mod tests {
             png: picture.encode(Format::Png, 2.0).unwrap(),
             picture,
             scale: 2.0,
+            reduced: false,
         }
     }
 
@@ -214,11 +254,39 @@ mod tests {
     fn captures_in_the_same_second_get_their_own_files() {
         let folder = tempfile::tempdir().unwrap();
         let names: Vec<_> = (0..3)
-            .map(|index| write_new(folder.path(), "Flick", "png", &[index]).unwrap())
+            .map(|index| write_new(folder.path(), "Flick", "@2x.png", &[index]).unwrap())
             .map(|path| path.file_name().unwrap().to_owned())
             .collect();
-        assert_eq!(names, ["Flick.png", "Flick 2.png", "Flick 3.png"]);
-        assert_eq!(fs::read(folder.path().join("Flick.png")).unwrap(), [0]);
+        assert_eq!(names, ["Flick@2x.png", "Flick 2@2x.png", "Flick 3@2x.png"]);
+        assert_eq!(fs::read(folder.path().join("Flick@2x.png")).unwrap(), [0]);
+    }
+
+    #[test]
+    fn only_a_file_with_retina_pixels_says_so_in_its_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let retina = source_of(picture_of(4, 2, &[200; 32]));
+        let plain = Source {
+            scale: 1.0,
+            ..source_of(picture_of(4, 2, &[200; 32]))
+        };
+        let reduced = Source {
+            reduced: true,
+            ..source_of(picture_of(4, 2, &[200; 32]))
+        };
+        let shrinking = Settings {
+            scale_to_1x: true,
+            ..Settings::default()
+        };
+        let cases = [
+            (&retina, Settings::default(), "Retina@2x.png"),
+            (&retina, shrinking, "Retina.png"),
+            (&plain, Settings::default(), "Retina 2.png"),
+            (&reduced, Settings::default(), "Retina 3.png"),
+        ];
+        for (source, settings, name) in cases {
+            let path = source.save(&settings, folder.path(), "Retina").unwrap();
+            assert_eq!(path.file_name().unwrap(), name);
+        }
     }
 
     #[test]
