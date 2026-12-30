@@ -19,6 +19,8 @@ interface Props extends Pick<
   columns: number;
   /** Of the view, in points. */
   height: number;
+  /** The part of the view at the top that the toolbar covers. */
+  covered: number;
   selected: number[];
   /** A click between the captures. */
   onClear: () => void;
@@ -30,6 +32,7 @@ export function CaptureGrid({
   layout,
   columns,
   height,
+  covered,
   selected,
   onClear,
   ...events
@@ -46,10 +49,10 @@ export function CaptureGrid({
   useEffect(() => {
     const view = ref.current;
     if (!view || chosenTop === undefined) return;
-    const bottom = chosenTop + ROW_HEIGHT - view.clientHeight;
+    const bottom = covered + chosenTop + ROW_HEIGHT - view.clientHeight;
     if (view.scrollTop > chosenTop) view.scrollTop = chosenTop;
     else if (view.scrollTop < bottom) view.scrollTop = bottom;
-  }, [ref, chosenTop]);
+  }, [ref, chosenTop, covered]);
 
   const visible = layout.rows.filter(
     ({ top }) =>
@@ -65,6 +68,7 @@ export function CaptureGrid({
       aria-activedescendant={only === null ? undefined : itemId(only)}
       tabIndex={0}
       className="absolute inset-0 overflow-y-auto px-3 outline-none"
+      style={{ paddingTop: covered }}
       onScroll={(event) =>
         setScrolled(Math.floor(event.currentTarget.scrollTop / STEP) * STEP)
       }

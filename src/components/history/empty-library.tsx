@@ -3,10 +3,19 @@ import { useSettings } from "@/hooks/use-settings";
 import { formatKeys } from "@/lib/keys";
 import { KIND_ICONS, KIND_NAMES, type Kinds } from "@/lib/library";
 
-export function EmptyLibrary({ kind }: { kind: Kinds }) {
+interface Props {
+  kind: Kinds;
+  /** The part of the view at the top that the toolbar covers. */
+  covered: number;
+}
+
+export function EmptyLibrary({ kind, covered }: Props) {
   const keys = useSettings()?.shortcuts.area;
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center pb-15 text-center">
+    <div
+      className="absolute inset-0 flex flex-col items-center justify-center pb-30 text-center"
+      style={{ top: covered }}
+    >
       <Icon
         name={KIND_ICONS[kind]}
         size={40}

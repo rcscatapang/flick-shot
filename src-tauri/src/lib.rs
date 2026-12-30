@@ -10,6 +10,7 @@ mod editor;
 mod export;
 mod flick_file;
 mod geometry;
+mod glass;
 mod history;
 mod instance;
 mod library;
@@ -45,6 +46,7 @@ pub fn run() {
     let mut app = tauri::Builder::default()
         .plugin(tauri_nspanel::init())
         .plugin(shortcuts::plugin())
+        .plugin(glass::plugin())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         // Flick starts in the background, also at login.

@@ -73,7 +73,7 @@ export function CaptureCard({ record, width, seconds, onClose }: Props) {
   return (
     <article
       data-card
-      className="group relative flex items-center justify-center overflow-hidden rounded-xl bg-popover"
+      className="group relative flex items-center justify-center glass overflow-hidden rounded-xl"
       style={{ width, height }}
       onDoubleClick={() => void call("open_editor")}
       {...drag}

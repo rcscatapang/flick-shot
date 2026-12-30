@@ -45,6 +45,7 @@ export function HistoryView({ kind, captures, error, onError }: Props) {
   const [selection, setSelection] = useState(NOTHING);
   const [done, setDone] = useState<Command | null>(null);
   const { ref, size: room } = useSize();
+  const { ref: top, size: topSize } = useSize();
 
   const shown = (captures ?? []).filter(
     ({ mode }) => kind === "all" || mode === kind,
@@ -176,94 +177,104 @@ export function HistoryView({ kind, captures, error, onError }: Props) {
   return (
     <section
       aria-label={KIND_NAMES[kind]}
-      className="flex min-w-0 flex-1 flex-col bg-background"
+      className="relative min-w-0 flex-1 bg-background"
     >
-      <header
-        data-tauri-drag-region="deep"
-        className="flex h-15 shrink-0 items-center gap-2.5 pr-3.5 pl-4"
-      >
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-semibold">
-            {KIND_NAMES[kind]}
-          </h1>
-          <p role="status" className="text-xs text-muted-foreground">
-            {summary(shown.length, ids.length)}
-          </p>
-        </div>
-        <ToolbarGroup label="Edit">
-          <ToolbarButton
-            icon="pencil.tip.crop.circle"
-            label="Annotate"
-            keys="↩"
-            disabled={ids.length === 0}
-            onClick={() => void run("open")}
-          />
-          <ToolbarButton
-            icon="pin"
-            label="Pin to the screen"
-            disabled={ids.length === 0}
-            onClick={() => void run("pin")}
-          />
-        </ToolbarGroup>
-        <ToolbarGroup label="Export">
-          <ToolbarButton
-            icon="doc.on.doc"
-            label="Copy"
-            keys="⌘C"
-            done={done === "copy"}
-            disabled={!one}
-            onClick={() => void run("copy")}
-          />
-          <ToolbarButton
-            icon="text.viewfinder"
-            label="Copy text"
-            keys="⇧⌘C"
-            done={done === "text"}
-            disabled={!one}
-            onClick={() => void run("text")}
-          />
-          <ToolbarButton
-            icon="square.and.arrow.down"
-            label="Save"
-            keys="⌘S"
-            done={done === "save"}
-            disabled={ids.length === 0}
-            onClick={() => void run("save")}
-          />
-        </ToolbarGroup>
-        <ToolbarGroup label="Delete">
-          <ToolbarButton
-            icon="trash"
-            label="Delete"
-            keys="⌫"
-            disabled={ids.length === 0}
-            onClick={() => void remove()}
-          />
-        </ToolbarGroup>
-      </header>
-      <ScreenPermission />
-      {error && (
-        <p
-          role="alert"
-          className="mx-4 mb-2 rounded-xl bg-destructive/10 px-3 py-2 wrap-anywhere text-destructive select-text"
-        >
-          {error}
-        </p>
+      {captures && shown.length === 0 && (
+        <EmptyLibrary kind={kind} covered={topSize.height} />
       )}
-      <div className="relative min-h-0 flex-1">
-        {captures && shown.length === 0 && <EmptyLibrary kind={kind} />}
-        <CaptureGrid
-          ref={ref}
-          layout={layout}
-          columns={columns}
-          height={room.height}
-          selected={ids}
-          onClear={() => setSelection(NOTHING)}
-          onPress={onPress}
-          onOpen={onOpen}
-          onMenu={onMenu}
-          onError={onError}
-        />
+      <CaptureGrid
+        ref={ref}
+        layout={layout}
+        columns={columns}
+        height={room.height}
+        covered={topSize.height}
+        selected={ids}
+        onClear={() => setSelection(NOTHING)}
+        onPress={onPress}
+        onOpen={onOpen}
+        onMenu={onMenu}
+        onError={onError}
+      />
+      {/* The captures scroll below it, and fade out before they reach the title. A
+          message needs a plain background. */}
+      <div
+        ref={top}
+        className="absolute inset-x-0 top-0 isolate bg-linear-to-b from-background from-40% to-transparent has-[[role=alert]]:bg-background"
+      >
+        {/* The title has no glass of its own, so it needs more cover. */}
+        <div className="pointer-events-none absolute top-0 left-0 -z-10 h-24 w-80 bg-radial-[farthest-side_at_0_0] from-background from-60% to-transparent" />
+        <header
+          data-tauri-drag-region="deep"
+          className="flex h-15 shrink-0 items-center gap-2.5 pr-3.5 pl-4"
+        >
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-base font-semibold">
+              {KIND_NAMES[kind]}
+            </h1>
+            <p role="status" className="text-xs text-muted-foreground">
+              {summary(shown.length, ids.length)}
+            </p>
+          </div>
+          <ToolbarGroup label="Edit">
+            <ToolbarButton
+              icon="pencil.tip.crop.circle"
+              label="Annotate"
+              keys="↩"
+              disabled={ids.length === 0}
+              onClick={() => void run("open")}
+            />
+            <ToolbarButton
+              icon="pin"
+              label="Pin to the screen"
+              disabled={ids.length === 0}
+              onClick={() => void run("pin")}
+            />
+          </ToolbarGroup>
+          <ToolbarGroup label="Export">
+            <ToolbarButton
+              icon="doc.on.doc"
+              label="Copy"
+              keys="⌘C"
+              done={done === "copy"}
+              disabled={!one}
+              onClick={() => void run("copy")}
+            />
+            <ToolbarButton
+              icon="text.viewfinder"
+              label="Copy text"
+              keys="⇧⌘C"
+              done={done === "text"}
+              disabled={!one}
+              onClick={() => void run("text")}
+            />
+            <ToolbarButton
+              icon="square.and.arrow.down"
+              label="Save"
+              keys="⌘S"
+              done={done === "save"}
+              disabled={ids.length === 0}
+              onClick={() => void run("save")}
+            />
+          </ToolbarGroup>
+          <ToolbarGroup label="Delete">
+            <ToolbarButton
+              icon="trash"
+              label="Delete"
+              keys="⌫"
+              disabled={ids.length === 0}
+              onClick={() => void remove()}
+            />
+          </ToolbarGroup>
+        </header>
+        <ScreenPermission />
+        {error && (
+          <p
+            role="alert"
+            className="mx-4 mb-2 rounded-xl bg-destructive/10 px-3 py-2 wrap-anywhere text-destructive select-text"
+          >
+            {error}
+          </p>
+        )}
       </div>
     </section>
   );

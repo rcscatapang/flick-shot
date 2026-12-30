@@ -15,7 +15,7 @@ export function ToolbarGroup({
     <div
       role="group"
       aria-label={label}
-      className="flex h-9 shrink-0 items-center rounded-full bg-background p-0.5 shadow-[0_1px_5px_rgb(0_0_0/0.1),0_0_0_0.5px_var(--border)] dark:bg-fill dark:shadow-[inset_0_0_0_0.5px_var(--border)]"
+      className="flex h-9 shrink-0 items-center glass rounded-full p-0.5"
     >
       {children}
     </div>

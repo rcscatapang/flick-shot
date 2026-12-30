@@ -19,7 +19,7 @@ export function NoticeCard({ text, passing, onClose }: Props) {
     <article
       data-card
       role="alert"
-      className="flex items-start gap-2 rounded-xl bg-popover p-2 pl-2.5 text-xs text-popover-foreground shadow-[inset_0_0_0_0.5px_var(--border)]"
+      className="flex items-start gap-2 glass rounded-xl p-2 pl-2.5 text-xs"
     >
       <Icon
         name={passing ? "info.circle.fill" : "exclamationmark.triangle.fill"}

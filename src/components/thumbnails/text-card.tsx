@@ -44,10 +44,7 @@ export function TextCard({ found, copied, onClose }: Props) {
   const links = found.codes.filter((code) => /^https?:\/\//i.test(code));
 
   return (
-    <article
-      data-card
-      className="rounded-xl bg-popover text-xs text-popover-foreground shadow-[inset_0_0_0_0.5px_var(--border)]"
-    >
+    <article data-card className="glass rounded-xl text-xs">
       <header className="flex items-center gap-2 p-2 pb-0 pl-2.5">
         <Icon name="checkmark.circle.fill" size={13} className="text-primary" />
         <h2 className="flex-1 font-semibold">Text Copied</h2>
