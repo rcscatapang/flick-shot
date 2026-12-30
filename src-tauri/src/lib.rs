@@ -1,5 +1,5 @@
 //! Flick lives in the menu bar. It starts with no window and no Dock icon, and
-//! closing its window only hides it. "Quit Flick" ends the process.
+//! it keeps running when its windows are closed. "Quit Flick" ends the process.
 
 mod backdrop;
 mod canvas;
@@ -71,6 +71,7 @@ pub fn run() {
             permission::has_screen_permission,
             permission::request_screen_permission,
             permission::restart,
+            countdown::current_countdown,
             countdown::cancel_countdown,
             scrolling::finish_scrolling,
             scrolling::cancel_scrolling,
@@ -125,7 +126,6 @@ pub fn run() {
             selection::prepare(app.handle())?;
             selection::follow_displays(app.handle());
             quit::listen(app.handle());
-            countdown::prepare(app.handle())?;
             thumbnails::prepare(app.handle())?;
             thumbnails::follow_pointer(app.handle());
             shortcuts::register(app.handle());

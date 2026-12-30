@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useTauriEvent } from "@/hooks/use-tauri-event";
@@ -7,6 +7,11 @@ export default function CountdownPage() {
   const [seconds, setSeconds] = useState<number | null>(null);
 
   useTauriEvent<number>("countdown-tick", setSeconds);
+  useEffect(() => {
+    void invoke<number>("current_countdown").then((current) =>
+      setSeconds((changed) => changed ?? current),
+    );
+  }, []);
 
   return (
     <button

@@ -2,12 +2,12 @@
 //! be opened first.
 
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
     thread,
     time::Duration,
 };
 
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State};
 use tauri_nspanel::{ManagerExt, PanelLevel};
 
 use crate::{geometry::Rect, panels};
@@ -21,6 +21,8 @@ const STEP: Duration = Duration::from_millis(100);
 #[derive(Default)]
 pub struct Countdown {
     cancelled: AtomicBool,
+    /// In seconds.
+    left: AtomicU32,
 }
 
 /// Blocks for `seconds`. Returns `false` if the person clicked the countdown.
@@ -29,6 +31,7 @@ pub fn run(app: &AppHandle, display: Rect, seconds: u32) -> bool {
     countdown.cancelled.store(false, Ordering::Relaxed);
     on_main_thread(app, move |app| show(app, display));
     for left in (1..=seconds).rev() {
+        countdown.left.store(left, Ordering::Relaxed);
         if let Err(error) = app.emit_to(LABEL, TICK_EVENT, left) {
             eprintln!("could not show the countdown: {error}");
         }
@@ -42,11 +45,6 @@ pub fn run(app: &AppHandle, display: Rect, seconds: u32) -> bool {
     }
     on_main_thread(app, hide);
     true
-}
-
-pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
-    panels::get_or_create(app, LABEL, PanelLevel::ScreenSaver)?;
-    Ok(())
 }
 
 fn on_main_thread(
@@ -83,6 +81,12 @@ fn hide(app: &AppHandle) -> tauri::Result<()> {
         panel.hide();
     }
     Ok(())
+}
+
+/// For a page that loaded after the event was sent.
+#[tauri::command]
+pub fn current_countdown(countdown: State<Countdown>) -> u32 {
+    countdown.left.load(Ordering::Relaxed)
 }
 
 #[tauri::command]

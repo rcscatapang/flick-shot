@@ -1,9 +1,11 @@
 //! The normal windows. The Dock icon shows while one of them is open.
 
+use objc2_app_kit::NSWindow;
+use objc2_foundation::ns_string;
 use tauri::{
     window::{Effect, EffectsBuilder},
     ActivationPolicy, AppHandle, LogicalPosition, Manager, TitleBarStyle, WebviewUrl,
-    WebviewWindowBuilder, Window, WindowEvent, Wry,
+    WebviewWindow, WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
 
 use crate::{editor, history, quit};
@@ -24,13 +26,30 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
+/// Creates the window each time, because a hidden page keeps its memory.
 fn open_main(app: &AppHandle) -> tauri::Result<()> {
-    let window = app
-        .get_webview_window(MAIN)
-        .ok_or(tauri::Error::WindowNotFound)?;
+    let window = match app.get_webview_window(MAIN) {
+        Some(window) => window,
+        None => create_main(app)?,
+    };
     window.show()?;
     window.unminimize()?;
     window.set_focus()
+}
+
+fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let windows = &app.config().app.windows;
+    let config = windows
+        .iter()
+        .find(|window| window.label == MAIN)
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let window = WebviewWindowBuilder::from_config(app, config)?.build()?;
+    // SAFETY: Tauri returns the window's NSWindow, and this is the main thread.
+    let native = unsafe { &*window.ns_window()?.cast::<NSWindow>() };
+    // macOS saves the size and the position under this name.
+    native.setFrameUsingName(ns_string!("main"));
+    native.setFrameAutosaveName(ns_string!("main"));
+    Ok(window)
 }
 
 /// A page that also draws the title bar. The buttons of macOS stay on top of it.
@@ -93,21 +112,10 @@ pub fn open_settings(app: AppHandle) {
 }
 
 pub fn on_event(window: &Window, event: &WindowEvent) {
-    match event {
-        // The window stays hidden, so that it opens at once the next time.
-        WindowEvent::CloseRequested { api, .. } if window.label() == MAIN => {
-            api.prevent_close();
-            if let Err(error) = window.hide() {
-                eprintln!("could not hide the window: {error}");
-            }
-            hide_dock_icon_if_unused(window);
-        }
-        WindowEvent::Destroyed => {
-            hide_dock_icon_if_unused(window);
-            release_capture(window);
-            quit::go_on(window.app_handle(), window.label());
-        }
-        _ => {}
+    if let WindowEvent::Destroyed = event {
+        hide_dock_icon_if_unused(window);
+        release_capture(window);
+        quit::go_on(window.app_handle(), window.label());
     }
 }
 
