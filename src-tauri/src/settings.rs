@@ -21,6 +21,7 @@ use crate::{
     selection::Tool,
     shortcuts::{self, ShortcutError},
     store::{Store, StoreError},
+    tray,
 };
 
 const NAME: &str = "settings";
@@ -288,6 +289,7 @@ pub fn set_shortcut(app: AppHandle, tool: Tool, keys: Option<String>) -> Result<
     let is_off = keys.is_none();
     let before = settings.shortcuts.insert(tool, keys).flatten();
     save(&app, settings).map_err(|e| e.to_string())?;
+    tray::show_shortcuts(&app);
     // New keys start to work when the page ends its pause.
     if let (true, Some(before)) = (is_off, before) {
         shortcuts::turn_off(&app, &before);

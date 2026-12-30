@@ -17,7 +17,7 @@ use crate::{
     library::{self, Record},
     output, panels,
     picture::Picture,
-    screen, thumbnails,
+    screen, thumbnails, tray,
 };
 
 const LABEL: &str = "pin-";
@@ -140,6 +140,7 @@ fn show(app: &AppHandle, record: &Record, picture: &Picture) -> Result<(), Strin
     } else {
         pins[index] = Some(pin);
     }
+    tray::refresh(app);
     Ok(())
 }
 
@@ -330,7 +331,12 @@ fn close(app: &AppHandle, index: usize) {
         .and_then(Option::take);
     if let Some(pin) = closed {
         history::release(app, pin.id);
+        tray::refresh(app);
     }
+}
+
+pub fn any(app: &AppHandle) -> bool {
+    app.state::<Pins>().lock().iter().any(Option::is_some)
 }
 
 pub fn shows(app: &AppHandle, id: i64) -> bool {

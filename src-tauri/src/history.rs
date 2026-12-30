@@ -12,9 +12,17 @@ const CHANGED_EVENT: &str = "history-changed";
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
 fn is_in_use(app: &AppHandle, id: i64) -> bool {
-    thumbnails::shows(app, id)
-        || pins::shows(app, id)
-        || app.get_webview_window(&editor::label(id)).is_some()
+    thumbnails::shows(app, id) || is_open(app, id)
+}
+
+/// Whether a pin or an editor shows the capture.
+fn is_open(app: &AppHandle, id: i64) -> bool {
+    pins::shows(app, id) || app.get_webview_window(&editor::label(id)).is_some()
+}
+
+/// Whether the capture is deleted when its thumbnail closes.
+pub fn needs_thumbnail(app: &AppHandle, record: &Record) -> bool {
+    !record.kept && !is_open(app, record.id)
 }
 
 /// Deletes a capture that history does not keep, once nothing shows it.

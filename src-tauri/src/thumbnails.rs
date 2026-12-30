@@ -10,11 +10,12 @@ use std::{
 use block2::RcBlock;
 use drag::{DragItem, DragResult, Image};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSEvent, NSEventMask};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventMask};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use serde::Serialize;
 use tauri::{async_runtime::channel, ipc::Response, AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_nspanel::{ManagerExt, PanelLevel};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::{
     capture,
@@ -26,6 +27,7 @@ use crate::{
     screen,
     settings::{self, Corner},
     text::Found,
+    tray,
 };
 
 pub const LABEL: &str = "thumbnails";
@@ -145,6 +147,7 @@ fn send(app: &AppHandle, stack: &Stack) {
     if let Err(error) = app.emit_to(LABEL, CHANGED_EVENT, &stack.cards) {
         eprintln!("could not show the thumbnails: {error}");
     }
+    tray::refresh(app);
 }
 
 /// Shows an edited capture as it is now.
@@ -200,6 +203,56 @@ fn close(app: &AppHandle, key: u64) {
     if let Some(id) = id {
         history::release(app, id);
     }
+}
+
+/// Asks first if that deletes captures. "Restore Last Thumbnail" brings back the
+/// newest one. Runs on the main thread, as every menu event does.
+pub fn close_all(app: &AppHandle) {
+    let cards = app.state::<Thumbnails>().lock().cards.clone();
+    let mut lost = 0;
+    for card in &cards {
+        if let Card::Capture { record, .. } = card {
+            lost += usize::from(history::needs_thumbnail(app, record));
+        }
+    }
+    // A capture that arrives during the question stays.
+    let keys: Vec<u64> = cards.iter().map(Card::key).collect();
+    if lost == 0 {
+        return close_these(app, &keys);
+    }
+    if let Some(mtm) = MainThreadMarker::new() {
+        // Otherwise the question can open behind the app in front.
+        NSApplication::sharedApplication(mtm).activate();
+    }
+    let what = if lost == 1 {
+        "1 capture".to_owned()
+    } else {
+        format!("{lost} captures")
+    };
+    let handle = app.clone();
+    app.dialog()
+        .message("History does not keep them, so you can't undo this.")
+        .title(format!("Close all thumbnails and delete {what}?"))
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Delete".to_owned(),
+            "Cancel".to_owned(),
+        ))
+        .show(move |agreed| {
+            if agreed {
+                close_these(&handle, &keys);
+            }
+        });
+}
+
+fn close_these(app: &AppHandle, keys: &[u64]) {
+    for key in keys {
+        close(app, *key);
+    }
+}
+
+pub fn count(app: &AppHandle) -> usize {
+    app.state::<Thumbnails>().lock().cards.len()
 }
 
 /// Removes the thumbnails of a deleted capture.
