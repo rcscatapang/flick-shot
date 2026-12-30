@@ -23,6 +23,7 @@ use crate::{
 const ID: &str = "main-tray";
 const RESTORE: &str = "restore-thumbnail";
 const SETTINGS: &str = "settings";
+const ABOUT: &str = "about";
 
 type Capture = (&'static str, &'static str, Tool);
 
@@ -162,6 +163,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Parts> {
         &item(RESTORE, "Restore Last Thumbnail")?,
         &separator()?,
         &item(SETTINGS, "Settings…")?,
+        &item(ABOUT, "About Flick")?,
         &item("quit", "Quit Flick")?,
     ])?;
     let pins = Submenu::with_items(
@@ -203,6 +205,7 @@ fn on_menu_event(app: &AppHandle<Wry>, id: &str) {
         "close-pins" => pins::close_all(app),
         "open" => windows::show_main(app),
         SETTINGS => windows::show_settings(app),
+        ABOUT => windows::show_about(app),
         "quit" => quit::start(app, End::Quit),
         _ => {}
     }

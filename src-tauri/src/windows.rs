@@ -10,8 +10,10 @@ use crate::{editor, history, quit};
 
 const MAIN: &str = "main";
 const SETTINGS: &str = "settings";
+const ABOUT: &str = "about";
 /// In points. The height fits the longest page of the settings.
 const SETTINGS_SIZE: (f64, f64) = (580.0, 536.0);
+const ABOUT_SIZE: (f64, f64) = (320.0, 216.0);
 
 /// The Dock icon comes first, because macOS does not focus the windows of an
 /// app without one.
@@ -44,19 +46,32 @@ pub fn with_own_title_bar<'a>(
 
 pub fn show_settings(app: &AppHandle) {
     show_dock_icon(app);
-    if let Err(error) = open_settings_window(app) {
+    if let Err(error) = open_fixed_window(app, SETTINGS, "Settings", SETTINGS_SIZE) {
         eprintln!("could not open the settings: {error}");
     }
 }
 
-fn open_settings_window(app: &AppHandle) -> tauri::Result<()> {
-    if let Some(window) = app.get_webview_window(SETTINGS) {
+pub fn show_about(app: &AppHandle) {
+    show_dock_icon(app);
+    if let Err(error) = open_fixed_window(app, ABOUT, "About Flick", ABOUT_SIZE) {
+        eprintln!("could not open About: {error}");
+    }
+}
+
+/// A window with one size. There is only one per label.
+fn open_fixed_window(
+    app: &AppHandle,
+    label: &str,
+    title: &str,
+    (width, height): (f64, f64),
+) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(label) {
         window.unminimize()?;
         return window.set_focus();
     }
-    with_own_title_bar(app, SETTINGS)
-        .title("Settings")
-        .inner_size(SETTINGS_SIZE.0, SETTINGS_SIZE.1)
+    with_own_title_bar(app, label)
+        .title(title)
+        .inner_size(width, height)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
@@ -110,7 +125,8 @@ fn release_capture(closed: &Window) {
 fn hide_dock_icon_if_unused(closed: &Window) {
     let app = closed.app_handle();
     let used = app.webview_windows().into_iter().any(|(label, window)| {
-        let is_normal = label == MAIN || label == SETTINGS || label.starts_with(editor::LABEL);
+        let is_normal =
+            [MAIN, SETTINGS, ABOUT].contains(&label.as_str()) || label.starts_with(editor::LABEL);
         // A window that cannot answer is already gone.
         is_normal && label != closed.label() && window.is_visible().unwrap_or(false)
     });

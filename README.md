@@ -1,6 +1,8 @@
 <h1>
-  <img src="src/assets/flick-icon.svg" alt="" width="72" align="center">
-  Flick
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/assets/flick-lockup-dark.svg">
+    <img src="src/assets/flick-lockup-light.svg" alt="Flick" width="174">
+  </picture>
 </h1>
 
 A local screenshot utility for macOS. Press a shortcut, select part of the screen, mark it up, and paste it anywhere.

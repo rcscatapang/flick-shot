@@ -1,13 +1,14 @@
 //! The menus at the top of the screen, which show while a window is open.
 
 use tauri::{
-    menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID},
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID},
     AppHandle, Wry,
 };
 use tauri_plugin_dialog::DialogExt;
 
 use crate::{flick_file, thumbnails, windows};
 
+const ABOUT: &str = "about";
 const SETTINGS: &str = "settings";
 const OPEN_FILE: &str = "open-file";
 const SHOW_CAPTURES: &str = "show-captures";
@@ -15,10 +16,6 @@ const SHOW_CAPTURES: &str = "show-captures";
 pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let item = |id, text, keys| MenuItem::with_id(app, id, text, true, Some(keys));
     let separator = || PredefinedMenuItem::separator(app);
-    let about = AboutMetadata {
-        version: Some(app.package_info().version.to_string()),
-        ..Default::default()
-    };
     Menu::with_items(
         app,
         &[
@@ -27,7 +24,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 "Flick",
                 true,
                 &[
-                    &PredefinedMenuItem::about(app, None, Some(about))?,
+                    &MenuItem::with_id(app, ABOUT, "About Flick", true, None::<&str>)?,
                     &separator()?,
                     &item(SETTINGS, "Settings…", "Command+,")?,
                     &separator()?,
@@ -83,6 +80,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 pub fn on_event(app: &AppHandle, id: &str) {
     match id {
+        ABOUT => windows::show_about(app),
         SETTINGS => windows::show_settings(app),
         OPEN_FILE => choose_file(app),
         SHOW_CAPTURES => windows::show_main(app),

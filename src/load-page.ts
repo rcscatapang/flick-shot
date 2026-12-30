@@ -1,6 +1,7 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 const PAGES = {
+  about: () => import("@/pages/about-page"),
   main: () => import("@/pages/main-page"),
   countdown: () => import("@/pages/countdown-page"),
   editor: () => import("@/pages/editor-page"),
