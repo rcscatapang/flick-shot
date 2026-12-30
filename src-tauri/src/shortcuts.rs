@@ -14,14 +14,16 @@ use crate::{
     settings,
 };
 
-const DEFAULTS: [(Tool, &str); 7] = [
-    (Tool::Text, "Control+Shift+Digit2"),
-    (Tool::Fullscreen, "Control+Shift+Digit3"),
-    (Tool::Area, "Control+Shift+Digit4"),
-    (Tool::All, "Control+Shift+Digit5"),
-    (Tool::Window, "Control+Shift+Digit6"),
-    (Tool::LastArea, "Control+Shift+Digit7"),
-    (Tool::Scrolling, "Control+Shift+Digit8"),
+/// `None` is off until a person chooses keys.
+const DEFAULTS: [(Tool, Option<&str>); 8] = [
+    (Tool::Text, None),
+    (Tool::Annotate, Some("Control+Shift+Digit1")),
+    (Tool::Fullscreen, Some("Control+Shift+Digit3")),
+    (Tool::Area, Some("Control+Shift+Digit4")),
+    (Tool::All, Some("Control+Shift+Digit5")),
+    (Tool::Window, Some("Control+Shift+Digit6")),
+    (Tool::LastArea, Some("Control+Shift+Digit7")),
+    (Tool::Scrolling, Some("Control+Shift+Digit8")),
 ];
 
 /// The key codes that macOS uses in its own shortcuts, which win over an app's.
@@ -72,7 +74,7 @@ pub enum ShortcutError {
 pub fn defaults() -> BTreeMap<Tool, Option<String>> {
     DEFAULTS
         .into_iter()
-        .map(|(tool, keys)| (tool, Some(keys.to_owned())))
+        .map(|(tool, keys)| (tool, keys.map(str::to_owned)))
         .collect()
 }
 
@@ -261,7 +263,7 @@ mod tests {
 
     #[test]
     fn every_default_can_be_registered() {
-        for (_, keys) in DEFAULTS {
+        for keys in DEFAULTS.into_iter().filter_map(|(_, keys)| keys) {
             assert!(check_beside(&[], keys).is_ok(), "{keys}");
         }
     }

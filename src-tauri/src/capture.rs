@@ -12,6 +12,7 @@ use crate::{
     canvas::{Canvas, Shadow},
     clipboard,
     clipboard::ClipboardError,
+    editor,
     geometry::Rect,
     history,
     library::{self, Entry, LibraryError, Mode},
@@ -72,6 +73,13 @@ pub enum Target {
         shadow: bool,
     },
     Fullscreen,
+}
+
+/// What comes after a capture, besides what the settings say.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Next {
+    Nothing,
+    Annotate,
 }
 
 #[derive(Clone, Debug)]
@@ -160,7 +168,12 @@ fn add_shadow(window: &Picture, scale: f64) -> Result<Picture, PictureError> {
 
 /// Does what the settings say should happen after a capture. It is stored first,
 /// so that a full clipboard or a missing folder never loses it.
-pub fn deliver(app: &AppHandle, capture: &Capture, display: u32) -> Result<(), CaptureError> {
+pub fn deliver(
+    app: &AppHandle,
+    capture: &Capture,
+    display: u32,
+    next: Next,
+) -> Result<(), CaptureError> {
     let settings = settings::current(app);
     // First, because storing a large capture takes a moment.
     if settings.play_sound {
@@ -185,6 +198,12 @@ pub fn deliver(app: &AppHandle, capture: &Capture, display: u32) -> Result<(), C
     }
     let id = record.id;
     let name = output::file_name(record.taken_at);
+    if next == Next::Annotate {
+        // Without the editor, the capture still goes where the settings say.
+        if let Err(error) = editor::open(app, &record) {
+            thumbnails::show_notice(app, format!("The editor could not open: {error}"));
+        }
+    }
     if settings.show_thumbnail {
         thumbnails::show_capture(app, record, display);
     }

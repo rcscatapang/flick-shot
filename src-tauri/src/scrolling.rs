@@ -19,7 +19,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::{
     canvas::Canvas,
-    capture::{self, Capture, CaptureError},
+    capture::{self, Capture, CaptureError, Next},
     geometry::{Point, Rect},
     library::Mode,
     panels, permission,
@@ -153,7 +153,7 @@ fn capture(app: &AppHandle, display: Display, area: Rect) -> Result<Option<Strin
         scale,
         mode: Mode::Scrolling,
     };
-    capture::deliver(app, &capture, display.id)?;
+    capture::deliver(app, &capture, display.id, Next::Nothing)?;
     Ok(match end {
         End::Asked => None,
         End::Lost => Some(format!(

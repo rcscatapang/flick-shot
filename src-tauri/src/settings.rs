@@ -173,6 +173,23 @@ impl Settings {
         self
     }
 
+    /// A tool that is newer than the saved settings gets its default, unless a
+    /// person already uses those keys for something else.
+    fn with_every_tool(mut self) -> Settings {
+        for (tool, keys) in shortcuts::defaults() {
+            if self.shortcuts.contains_key(&tool) {
+                continue;
+            }
+            let is_taken = self
+                .shortcuts
+                .values()
+                .flatten()
+                .any(|used| Some(used) == keys.as_ref());
+            self.shortcuts.insert(tool, keys.filter(|_| !is_taken));
+        }
+        self
+    }
+
     /// The preset that a new capture gets by itself.
     pub fn preset_for(&self, mode: Mode) -> Option<&Preset> {
         let applies = match self.auto_background {
@@ -193,13 +210,10 @@ pub fn load(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let saved: Option<Value> = app.state::<Store>().recall(NAME)?;
     let mut settings = saved
         .map_or_else(Settings::default, Settings::from_saved)
-        .with_a_known_preset();
+        .with_a_known_preset()
+        .with_every_tool();
     if settings.folder.as_os_str().is_empty() {
         settings.folder = own_folder(app)?;
-    }
-    // A tool that is newer than the saved settings gets its default.
-    for (tool, keys) in shortcuts::defaults() {
-        settings.shortcuts.entry(tool).or_insert(keys);
     }
     app.manage(SettingsState(RwLock::new(settings)));
     Ok(())
@@ -380,6 +394,24 @@ mod tests {
         // Deleting too little is better than deleting too much.
         let unclear = Settings::from_saved(serde_json::json!({ "historyDays": "forever" }));
         assert_eq!(unclear.history_days, None);
+    }
+
+    #[test]
+    fn a_new_tool_does_not_take_keys_that_are_in_use() {
+        fn load(shortcuts: Value) -> BTreeMap<Tool, Option<String>> {
+            Settings::from_saved(serde_json::json!({ "shortcuts": shortcuts }))
+                .with_every_tool()
+                .shortcuts
+        }
+        let annotate = "Control+Shift+Digit1";
+        let taken = load(serde_json::json!({ "window": annotate }));
+        assert_eq!(taken[&Tool::Annotate], None);
+        assert_eq!(taken[&Tool::Window].as_deref(), Some(annotate));
+        // Text had these keys by default once. They keep working for a person
+        // who has them.
+        let old = load(serde_json::json!({ "text": "Control+Shift+Digit2" }));
+        assert_eq!(old[&Tool::Text].as_deref(), Some("Control+Shift+Digit2"));
+        assert_eq!(old[&Tool::Annotate].as_deref(), Some(annotate));
     }
 
     #[test]

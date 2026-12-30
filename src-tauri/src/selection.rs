@@ -22,7 +22,7 @@ use tauri_nspanel::{ManagerExt, PanelLevel};
 
 use crate::{
     backdrop,
-    capture::{self, CaptureError, LastArea, Target},
+    capture::{self, CaptureError, LastArea, Next, Target},
     countdown,
     geometry::{Point, Rect},
     panels,
@@ -40,6 +40,8 @@ const CLOSED: &str = "The selection is closed.";
 #[serde(rename_all = "camelCase")]
 pub enum Tool {
     Area,
+    /// Opens the editor with the area.
+    Annotate,
     Window,
     Fullscreen,
     LastArea,
@@ -217,11 +219,14 @@ fn freeze_and_continue(
         Tool::LastArea => last_area
             .as_ref()
             .and_then(|last| Some((display_of_area(&displays, last)?, last.target()))),
-        Tool::Area | Tool::Window | Tool::Text | Tool::Scrolling | Tool::All => None,
+        Tool::Area | Tool::Annotate | Tool::Window | Tool::Text | Tool::Scrolling | Tool::All => {
+            None
+        }
     };
     if let Some((frozen, target)) = direct {
         app.state::<Selection>().replace(Session::Idle);
-        capture::deliver(app, &capture::take(app, frozen, target)?, frozen.display.id)?;
+        let capture = capture::take(app, frozen, target)?;
+        capture::deliver(app, &capture, frozen.display.id, Next::Nothing)?;
         return Ok(());
     }
     let open = Open {
@@ -377,8 +382,13 @@ fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), Ca
         let area = picture.crop(pixels.ok_or(CaptureError::EmptyArea)?)?;
         return Ok(text::copy(app, &area)?);
     }
+    let next = if open.tool == Tool::Annotate {
+        Next::Annotate
+    } else {
+        Next::Nothing
+    };
     if delay == 0 {
-        return capture::deliver(app, &capture::take(app, frozen, target)?, id);
+        return capture::deliver(app, &capture::take(app, frozen, target)?, id, next);
     }
     if !countdown::run(app, frozen.display.frame, delay) {
         return Ok(());
@@ -388,5 +398,5 @@ fn finish(app: &AppHandle, id: u32, target: Target, delay: u32) -> Result<(), Ca
         .iter()
         .find(|frozen| frozen.display.id == id)
         .ok_or(CaptureError::NoDisplay)?;
-    capture::deliver(app, &capture::take(app, frozen, target)?, id)
+    capture::deliver(app, &capture::take(app, frozen, target)?, id, next)
 }

@@ -71,7 +71,7 @@ pub async fn open_editor(app: AppHandle, id: i64) -> Result<(), String> {
     open(&app, &record).map_err(|e| e.to_string())
 }
 
-fn open(app: &AppHandle, record: &Record) -> tauri::Result<()> {
+pub fn open(app: &AppHandle, record: &Record) -> tauri::Result<()> {
     let label = label(record.id);
     windows::show_dock_icon(app);
     if let Some(window) = app.get_webview_window(&label) {

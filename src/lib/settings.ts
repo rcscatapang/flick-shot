@@ -34,6 +34,7 @@ export interface Settings {
 export const TOOL_NAMES: Record<Tool, string> = {
   all: "All capture modes",
   area: "Capture area",
+  annotate: "Capture area and annotate",
   window: "Capture window",
   fullscreen: "Capture fullscreen",
   lastArea: "Capture last area",
