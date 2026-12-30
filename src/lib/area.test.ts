@@ -4,6 +4,9 @@ import { test } from "node:test";
 import {
   areaBetween,
   centeredArea,
+  draggedArea,
+  dragTo,
+  type Drag,
   moveArea,
   resizeArea,
   resizeTo,
@@ -17,6 +20,26 @@ test("a drag in any direction gives the same area", () => {
   const b = { x: 300, y: 200 };
   assert.deepEqual(areaBetween(a, b, bounds), area);
   assert.deepEqual(areaBetween(b, a, bounds), area);
+});
+
+test("an area that moves during its drag keeps its size, also at the edge", () => {
+  const begin: Drag = {
+    kind: "resize",
+    start: { x: 100, y: 100 },
+    pointer: { x: 300, y: 200 },
+  };
+  const move = (drag: Drag, x: number, keepsSize: boolean) =>
+    dragTo(drag, { x, y: 200 }, keepsSize, bounds);
+  const atEdge = move(begin, 50, true);
+  assert.deepEqual(draggedArea(atEdge, bounds), { ...area, x: 0 });
+  assert.deepEqual(draggedArea(move(atEdge, 300, true), bounds), area);
+  // Afterwards, the pointer changes the size again.
+  const moved = move(begin, 350, true);
+  assert.deepEqual(draggedArea(move(moved, 400, false), bounds), {
+    ...area,
+    x: 150,
+    width: 250,
+  });
 });
 
 test("a locked ratio holds at the edge of the display", () => {

@@ -26,6 +26,8 @@ export interface Session {
   windows: WindowArea[];
   lastArea: Area | null;
   windowShadow: boolean;
+  /** Whether the crosshair and the magnifier always show. */
+  guides: boolean;
 }
 
 export type Target =

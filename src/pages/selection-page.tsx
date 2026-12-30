@@ -13,6 +13,7 @@ export default function SelectionPage() {
   const [session, setSession] = useState<Session | null>(null);
 
   useTauriEvent<Session>("selection-started", setSession);
+  useTauriEvent("selection-closed", () => setSession(null));
   useEffect(() => {
     void invoke<Session | null>("current_selection").then((current) =>
       setSession((started) => started ?? current),
@@ -76,6 +77,7 @@ function Picker({ session, onCapture }: PickerProps) {
     <AreaPicker
       scale={session.scale}
       pointer={session.pointer}
+      guides={session.guides}
       onPick={(area) => onCapture({ kind: "area", area })}
     />
   );

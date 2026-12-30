@@ -138,6 +138,14 @@ export function SettingsView({ page }: { page: Page }) {
           )}
           {page === "captures" && (
             <>
+              <Group title="Areas">
+                <Toggle
+                  label="Always show the crosshair and magnifier"
+                  hint="Otherwise, hold Command to show them. Hold Space while you drag to move the area."
+                  checked={settings.showGuides}
+                  onChange={(showGuides) => change({ showGuides })}
+                />
+              </Group>
               <Group title="Windows">
                 <Toggle
                   label="Add a shadow to windows"

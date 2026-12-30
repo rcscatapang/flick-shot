@@ -40,6 +40,8 @@ pub struct Settings {
     pub scale_to_1x: bool,
     pub convert_to_srgb: bool,
     pub window_shadow: bool,
+    /// Whether the crosshair and the magnifier show without Command.
+    pub show_guides: bool,
     /// Whether copied text is one line.
     pub join_lines: bool,
     pub show_thumbnail: bool,
@@ -125,6 +127,7 @@ impl Default for Settings {
             scale_to_1x: false,
             convert_to_srgb: false,
             window_shadow: true,
+            show_guides: false,
             join_lines: false,
             show_thumbnail: true,
             thumbnail_corner: Corner::BottomLeft,

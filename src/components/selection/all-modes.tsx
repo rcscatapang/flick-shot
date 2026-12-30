@@ -85,6 +85,7 @@ export function AllModes({ session, onCapture }: Props) {
           scale={session.scale}
           pointer={session.pointer}
           ratio={RATIOS[ratio]}
+          guides={session.guides}
           onPick={setArea}
         />
       )}

@@ -14,6 +14,7 @@ export interface Settings {
   scaleTo1x: boolean;
   convertToSrgb: boolean;
   windowShadow: boolean;
+  showGuides: boolean;
   joinLines: boolean;
   showThumbnail: boolean;
   thumbnailCorner: Corner;

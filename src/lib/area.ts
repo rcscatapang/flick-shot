@@ -48,6 +48,56 @@ export function areaBetween(
   };
 }
 
+/** What the pointer does while a person picks an area. */
+export type Drag =
+  | { kind: "hover"; pointer: Point | null }
+  | { kind: "resize"; start: Point; pointer: Point }
+  /** `area` is where it was when the pointer was at `grabbed`. */
+  | { kind: "move"; start: Point; area: Area; grabbed: Point; pointer: Point };
+
+export function draggedArea(
+  drag: Drag,
+  bounds: Size,
+  ratio: number | null = null,
+): Area | null {
+  switch (drag.kind) {
+    case "hover":
+      return null;
+    case "resize":
+      return areaBetween(drag.start, drag.pointer, bounds, ratio);
+    case "move": {
+      const { area, grabbed, pointer } = drag;
+      const by = { x: pointer.x - grabbed.x, y: pointer.y - grabbed.y };
+      return moveArea(area, by, bounds);
+    }
+  }
+}
+
+/** With `keepsSize`, the area moves as a whole. */
+export function dragTo(
+  drag: Drag,
+  to: Point,
+  keepsSize: boolean,
+  bounds: Size,
+  ratio: number | null = null,
+): Drag {
+  if (drag.kind === "hover") return { kind: "hover", pointer: to };
+  if (drag.kind === (keepsSize ? "move" : "resize")) {
+    return { ...drag, pointer: to };
+  }
+  const area = draggedArea(drag, bounds, ratio);
+  if (!area) return drag;
+  if (drag.kind === "resize") {
+    const { start, pointer } = drag;
+    return { kind: "move", start, area, grabbed: pointer, pointer: to };
+  }
+  const start = {
+    x: drag.start.x + area.x - drag.area.x,
+    y: drag.start.y + area.y - drag.area.y,
+  };
+  return { kind: "resize", start, pointer: to };
+}
+
 /** Moves one edge or corner of the area to a point. */
 export function resizeArea(
   area: Area,

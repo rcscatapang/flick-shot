@@ -12,7 +12,9 @@ use std::{
 
 use block2::RcBlock;
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplicationDidChangeScreenParametersNotification, NSScreen};
+use objc2_app_kit::{
+    NSApplicationDidChangeScreenParametersNotification, NSScreen, NSWindowAnimationBehavior,
+};
 use objc2_foundation::{NSNotification, NSNotificationCenter};
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -33,6 +35,7 @@ use crate::{
 
 const LABEL: &str = "selection-";
 const STARTED_EVENT: &str = "selection-started";
+const CLOSED_EVENT: &str = "selection-closed";
 const CLOSED: &str = "The selection is closed.";
 
 /// What a shortcut or a menu item starts.
@@ -70,6 +73,7 @@ struct Open {
     windows: Vec<Window>,
     last_area: Option<LastArea>,
     window_shadow: bool,
+    guides: bool,
 }
 
 #[derive(Default)]
@@ -105,6 +109,7 @@ pub struct Started {
     windows: Vec<WindowArea>,
     last_area: Option<Rect>,
     window_shadow: bool,
+    guides: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -130,6 +135,7 @@ impl Open {
             windows: windows.collect(),
             last_area: last_area.map(|last| last.area),
             window_shadow: self.window_shadow,
+            guides: self.guides,
         }
     }
 
@@ -229,6 +235,7 @@ fn freeze_and_continue(
         capture::deliver(app, &capture, frozen.display.id, Next::Nothing)?;
         return Ok(());
     }
+    let settings = settings::current(app);
     let open = Open {
         tool: if tool == Tool::LastArea {
             Tool::Area
@@ -238,7 +245,8 @@ fn freeze_and_continue(
         displays,
         windows: screen::windows(),
         last_area,
-        window_shadow: settings::current(app).window_shadow,
+        window_shadow: settings.window_shadow,
+        guides: settings.show_guides,
     };
     let frozen = pressed.elapsed();
     app.state::<Selection>()
@@ -272,7 +280,10 @@ fn show(app: &AppHandle, open: &Open) -> tauri::Result<()> {
         };
         let label = label(frozen.display.id);
         let panel = panels::get_or_create(app, &label, PanelLevel::ScreenSaver)?;
-        panel.as_panel().setFrame_display(screen.frame(), false);
+        let window = panel.as_panel();
+        // macOS zooms a new window in, which would move the whole screen.
+        window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+        window.setFrame_display(screen.frame(), false);
         backdrop::show(&panel.content_view(), &frozen.picture, mtm);
         let started = open.on(frozen.display);
         let has_pointer = started.pointer.is_some();
@@ -295,6 +306,10 @@ fn close(app: &AppHandle) -> Option<Open> {
             .into_keys()
             .filter(|label| label.starts_with(LABEL));
         for label in labels {
+            // The page forgets its area, which would show in the next selection.
+            if let Err(error) = handle.emit_to(&label, CLOSED_EVENT, ()) {
+                eprintln!("could not clear the selection: {error}");
+            }
             if let Ok(panel) = handle.get_webview_panel(&label) {
                 panel.hide();
                 backdrop::remove(&panel.content_view());
